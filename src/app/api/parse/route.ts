@@ -1,35 +1,239 @@
 import { NextResponse } from 'next/server';
-import quoteCalc from '@/lib/quote_calc';
+import { searchSku, matchSku, PRODUCTS } from '@/lib/quote_calc';
+
+// ---- Sample inquiry texts ----
+const SAMPLE_TEXTS: Record<string, string> = {
+  A: 'Dear Sir/Madam,\n\nWe are interested in your HS2000 series products. We would like to order approximately 300 pieces for our German market. Could you please quote us CIF basis?\n\nBest regards,\nHans Mueller\nMueller GmbH',
+  B: 'Dear Sales Team,\n\nWe would like to order 600 pcs of HS-2000A, CIF Hamburg. Please send us your best offer.\n\nThank you,\nSarah Johnson\nAtlantic Trading Ltd.',
+  C: 'Hello,\n\nWe need 800 pcs of HS-2000A, CIF Santos, Brazil. Looking forward to your quotation.\n\nRegards,\nCarlos Silva\nBrasil Importacao S.A.',
+};
+
+// ---- Rule-based inquiry parser ----
+function parseInquiryText(text: string) {
+  if (!text || text.trim().length === 0) {
+    return { success: false, error: { code: 'EMPTY_INPUT', message: '请输入询盘内容' } };
+  }
+
+  const upper = text.toUpperCase();
+
+  // Extract Incoterm
+  let incoterm: string | null = null;
+  if (/\bCIF\b/i.test(text)) incoterm = 'CIF';
+  else if (/\bCFR\b/i.test(text)) incoterm = 'CFR';
+  else if (/\bFOB\b/i.test(text)) incoterm = 'FOB';
+
+  // Extract quantity - prioritize numbers followed by quantity words
+  let qty: number | null = null;
+  let qtyNote: string | null = null;
+  // First try: number followed by pcs/pieces/units/sets
+  const qtyWithUnit = text.match(/(\d[\d,]*)\s*(?:pcs|pieces|units|sets)\b/i);
+  if (qtyWithUnit) {
+    qty = parseInt(qtyWithUnit[1].replace(/,/g, ''), 10);
+  } else {
+    // Fallback: standalone number not part of a product code
+    const qtyStandalone = text.match(/(?:order|need|require|want|approximately|about|around)\s+(\d[\d,]*)/i);
+    if (qtyStandalone) {
+      qty = parseInt(qtyStandalone[1].replace(/,/g, ''), 10);
+    }
+  }
+  if (/\b(?:about|approximately|around|approx\.?)\b/i.test(text)) {
+    qtyNote = '约数';
+  }
+
+  // Extract destination port
+  const portKeywords: Record<string, string> = {
+    HAMBURG: 'HAMBURG',
+    'LOS ANGELES': 'LOSANGELES',
+    ROTTERDAM: 'ROTTERDAM',
+    FELIXSTOWE: 'FELIXSTOWE',
+    SANTOS: 'SANTOS',
+  };
+  let destPort: string | null = null;
+  for (const [keyword, portCode] of Object.entries(portKeywords)) {
+    if (new RegExp('\\b' + keyword + '\\b', 'i').test(text)) {
+      destPort = portCode;
+      break;
+    }
+  }
+
+  // Country → port fallback
+  if (!destPort) {
+    const countryMap: Record<string, string> = {
+      GERMANY: 'HAMBURG',
+      BRAZIL: 'SANTOS',
+      USA: 'LOSANGELES',
+      'UNITED STATES': 'LOSANGELES',
+      NETHERLANDS: 'ROTTERDAM',
+    };
+    for (const [country, port] of Object.entries(countryMap)) {
+      if (new RegExp('\\b' + country + '\\b', 'i').test(text)) {
+        destPort = port;
+        break;
+      }
+    }
+  }
+
+  // Extract company name (last non-greeting line)
+  let company: string | null = null;
+  const lines = text.split('\n').filter((l: string) => l.trim().length > 0);
+  const lastLine = lines[lines.length - 1]?.trim();
+  if (lastLine && !/^(regards|thanks|best|sincerely|dear)/i.test(lastLine)) {
+    const companyMatch = lastLine.match(/([A-Z][A-Za-z\s.&]+(?:Ltd|GmbH|S\.A\.|Inc|Corp|Co|Trading|Import|Export)[A-Za-z\s.&]*)/);
+    if (companyMatch) company = companyMatch[1].trim();
+  }
+
+  // Extract SKU keyword
+  let skuKeyword: string | null = null;
+  let skuIsSeries = false;
+  // Try specific patterns first (exact model match)
+  const specificPatterns = [
+    /HS-2000[A-C]\b/i,
+    /HS2000[A-C]\b/i,
+    /QP-00[1-5]\b/i,
+    /CW-?500\b/i,
+    /TB-?900\b/i,
+  ];
+  for (const pat of specificPatterns) {
+    const m = text.match(pat);
+    if (m) {
+      skuKeyword = m[0];
+      break;
+    }
+  }
+  // Fallback: generic HS2000 series mention (ambiguous)
+  if (!skuKeyword) {
+    const genericMatch = text.match(/HS\s*2000\s*(series|type)/i);
+    if (genericMatch) {
+      skuKeyword = 'HS2000';
+      skuIsSeries = true;
+    } else {
+      const hs2000Bare = text.match(/\bHS\s*2000\b/i);
+      if (hs2000Bare) {
+        skuKeyword = 'HS2000';
+        skuIsSeries = true;
+      }
+    }
+  }
+
+  // Use searchSku / matchSku to find candidates
+  let matchedSkus: Array<{ skuCode: string; model: string; nameEn: string; nameCn: string }> = [];
+  if (skuKeyword) {
+    if (skuIsSeries) {
+      // Series mention → use searchSku for prefix matching (multiple candidates)
+      const searchResults = searchSku(skuKeyword);
+      matchedSkus = searchResults.map((p: { skuCode: string; model: string; nameEn: string; nameCn: string }) => ({
+        skuCode: p.skuCode,
+        model: p.model,
+        nameEn: p.nameEn,
+        nameCn: p.nameCn,
+      }));
+    } else {
+      // Specific model → use matchSku for exact match
+      const exactMatches = matchSku(skuKeyword);
+      if (exactMatches.length === 1) {
+        matchedSkus = exactMatches.map((p: { skuCode: string; model: string; nameEn: string; nameCn: string }) => ({
+          skuCode: p.skuCode,
+          model: p.model,
+          nameEn: p.nameEn,
+          nameCn: p.nameCn,
+        }));
+      } else if (exactMatches.length > 1) {
+        matchedSkus = exactMatches.map((p: { skuCode: string; model: string; nameEn: string; nameCn: string }) => ({
+          skuCode: p.skuCode,
+          model: p.model,
+          nameEn: p.nameEn,
+          nameCn: p.nameCn,
+        }));
+      } else {
+        // Fallback to searchSku
+        const searchResults = searchSku(skuKeyword);
+        matchedSkus = searchResults.map((p: { skuCode: string; model: string; nameEn: string; nameCn: string }) => ({
+          skuCode: p.skuCode,
+          model: p.model,
+          nameEn: p.nameEn,
+          nameCn: p.nameCn,
+        }));
+      }
+    }
+  }
+
+  // Determine ambiguity
+  const ambiguousFields: string[] = [];
+  if (matchedSkus.length !== 1) ambiguousFields.push('sku');
+  if (!qty) ambiguousFields.push('qty');
+  if (qtyNote) ambiguousFields.push('qty');
+  if (!destPort) ambiguousFields.push('destination');
+
+  const isAmbiguous = ambiguousFields.length > 0;
+
+  // Build clarification questions
+  const questions: Array<{ id: string; label: string; options: string[] }> = [];
+  if (matchedSkus.length > 1) {
+    questions.push({
+      id: 'sku',
+      label: '客户提到的型号对应多个产品，请确认具体型号：',
+      options: matchedSkus.map((s) => s.skuCode),
+    });
+  }
+  if (qtyNote && qty) {
+    questions.push({
+      id: 'qty',
+      label: '数量为约数，请确认精确数量（影响价格档位）：',
+      options: [String(qty), String(Math.max(1, qty - 50)), String(Math.max(1, qty - 100))],
+    });
+  }
+  if (!destPort) {
+    questions.push({
+      id: 'destination',
+      label: '未识别到目的港，请确认：',
+      options: ['HAMBURG', 'ROTTERDAM', 'LOSANGELES'],
+    });
+  }
+
+  // Build parsed result
+  const parsed = {
+    skuCode: matchedSkus.length === 1 ? matchedSkus[0].skuCode : null,
+    skuQuery: skuKeyword,
+    quantity: qty,
+    qtyNote,
+    destPort,
+    incoterm: incoterm || 'CIF',
+    company,
+    language: 'en',
+    confidence: ambiguousFields.length === 0 ? 'high' : ambiguousFields.length <= 1 ? 'medium' : 'low',
+    ambiguousFields,
+  };
+
+  return {
+    success: true,
+    parsed,
+    isAmbiguous,
+    candidates: matchedSkus.length > 1 ? matchedSkus : [],
+    questions,
+  };
+}
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
     const { text, sampleId } = body as { text?: string; sampleId?: string };
 
-    // Sample flow: return pre-built parse result
-    if (sampleId && quoteCalc.sampleInquiries[sampleId as keyof typeof quoteCalc.sampleInquiries]) {
-      const sample = quoteCalc.sampleInquiries[sampleId as keyof typeof quoteCalc.sampleInquiries];
-      return NextResponse.json({
-        success: true,
-        isSample: true,
-        ...sample.parseResult,
-      });
+    // Sample flow
+    if (sampleId && SAMPLE_TEXTS[sampleId]) {
+      const result = parseInquiryText(SAMPLE_TEXTS[sampleId]);
+      if (!result.success) {
+        return NextResponse.json({ success: false, error: result.error }, { status: 400 });
+      }
+      return NextResponse.json({ ...result, isSample: true });
     }
 
-    // Free text flow: rule-based parse
-    const result = quoteCalc.parseInquiry(text || '');
+    // Free text flow
+    const result = parseInquiryText(text || '');
     if (!result.success) {
       return NextResponse.json({ success: false, error: result.error }, { status: 400 });
     }
 
-    return NextResponse.json({
-      success: true,
-      isSample: false,
-      parsed: result.parsed,
-      isAmbiguous: result.isAmbiguous,
-      candidates: result.candidates || [],
-      questions: result.questions || [],
-    });
+    return NextResponse.json({ ...result, isSample: false });
   } catch {
     return NextResponse.json(
       { success: false, error: { code: 'PARSE_ERROR', message: '解析失败，请检查输入' } },

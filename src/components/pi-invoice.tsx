@@ -3,28 +3,33 @@
 import { useCallback } from 'react';
 
 interface QuoteData {
-  sku: string;
-  productName: string;
-  productNameCn: string;
-  hsCode: string;
-  qty: number;
-  unitPrice: number;
-  goodsValue: number;
-  localCharges: number;
-  fob: number;
-  freight: number;
-  cfr: number;
-  insurance: number;
-  cif: number;
-  totalAmount: number;
+  skuCode: string;
+  model: string;
+  nameEn: string;
+  unit: string;
+  quantity: number;
+  unitPrice: string;
+  totalAmount: string;
   currency: string;
-  cartons: number;
-  grossWeight: number;
-  validity: string;
-  quoteDate: string;
-  incoterm: string;
-  destination: string;
-  priceListVersion: string;
+  quoteCurrency: string;
+  totalCartons: number;
+  totalGrossWeightKg: string;
+  validityUntil: string;
+  priceVersion: string;
+  destPort: string;
+  leadTimeDays: number;
+  hsCode: string;
+  basePort: string;
+  piItems: Array<{
+    no: number;
+    model: string;
+    description: string;
+    hsCode: string;
+    qty: number;
+    unit: string;
+    unitPrice: string;
+    amount: string;
+  }>;
 }
 
 interface ParsedInfo {
@@ -36,12 +41,8 @@ interface PIInvoiceProps {
   parsedInfo: ParsedInfo;
 }
 
-function formatMoney(amount: number, currency: string): string {
-  const formatted = amount.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return `${currency} ${formatted}`;
+function fmtAmount(amount: string, currency: string): string {
+  return `${currency} ${amount}`;
 }
 
 function numberToWords(num: number): string {
@@ -68,8 +69,9 @@ function numberToWords(num: number): string {
 }
 
 export function PIInvoice({ quoteData, parsedInfo }: PIInvoiceProps) {
-  const fm = useCallback((amount: number) => formatMoney(amount, quoteData.currency), [quoteData.currency]);
-  const piNo = `PI-${quoteData.quoteDate.replace(/-/g, '')}-001`;
+  const fm = useCallback((amount: string) => fmtAmount(amount, quoteData.quoteCurrency), [quoteData.quoteCurrency]);
+  const piDate = quoteData.validityUntil; // Use as reference
+  const piNo = `PI-${piDate.replace(/-/g, '')}-001`;
 
   const handlePrint = () => {
     window.print();
@@ -110,6 +112,8 @@ h2 { font-size: 16px; margin: 16px 0 8px; border-bottom: 1px solid #ddd; padding
     URL.revokeObjectURL(url);
   };
 
+  const totalNum = parseFloat(quoteData.totalAmount);
+
   return (
     <div>
       <div className="flex gap-3 mb-4 print:hidden">
@@ -137,8 +141,8 @@ h2 { font-size: 16px; margin: 16px 0 8px; border-bottom: 1px solid #ddd; padding
           </div>
           <div className="text-right text-xs" style={{ color: '#6C757D' }}>
             <p><strong>PI No.:</strong> {piNo}</p>
-            <p><strong>Date:</strong> {quoteData.quoteDate}</p>
-            <p><strong>Valid Until:</strong> {quoteData.validity}</p>
+            <p><strong>Date:</strong> {piDate}</p>
+            <p><strong>Valid Until:</strong> {quoteData.validityUntil}</p>
           </div>
         </div>
 
@@ -169,23 +173,25 @@ h2 { font-size: 16px; margin: 16px 0 8px; border-bottom: 1px solid #ddd; padding
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td className="border px-3 py-2 text-xs" style={{ borderColor: '#DEE2E6' }}>1</td>
-              <td className="border px-3 py-2 text-xs" style={{ borderColor: '#DEE2E6' }}>
-                {quoteData.productName}
-                <br />
-                <span style={{ color: '#6C757D' }}>{quoteData.productNameCn}</span>
-              </td>
-              <td className="border px-3 py-2 text-xs" style={{ borderColor: '#DEE2E6' }}>{quoteData.hsCode}</td>
-              <td className="border px-3 py-2 text-xs text-right" style={{ borderColor: '#DEE2E6' }}>{quoteData.qty} pcs</td>
-              <td className="border px-3 py-2 text-xs text-right font-mono" style={{ borderColor: '#DEE2E6' }}>{fm(quoteData.unitPrice)}</td>
-              <td className="border px-3 py-2 text-xs text-right font-mono" style={{ borderColor: '#DEE2E6' }}>{fm(quoteData.totalAmount)}</td>
-            </tr>
+            {quoteData.piItems.map((item) => (
+              <tr key={item.no}>
+                <td className="border px-3 py-2 text-xs" style={{ borderColor: '#DEE2E6' }}>{item.no}</td>
+                <td className="border px-3 py-2 text-xs" style={{ borderColor: '#DEE2E6' }}>
+                  {item.description}
+                  <br />
+                  <span style={{ color: '#6C757D' }}>Model: {item.model}</span>
+                </td>
+                <td className="border px-3 py-2 text-xs" style={{ borderColor: '#DEE2E6' }}>{item.hsCode}</td>
+                <td className="border px-3 py-2 text-xs text-right" style={{ borderColor: '#DEE2E6' }}>{item.qty} {item.unit}</td>
+                <td className="border px-3 py-2 text-xs text-right font-mono" style={{ borderColor: '#DEE2E6' }}>{fmtAmount(item.unitPrice, quoteData.currency)}</td>
+                <td className="border px-3 py-2 text-xs text-right font-mono" style={{ borderColor: '#DEE2E6' }}>{fmtAmount(item.amount, quoteData.currency)}</td>
+              </tr>
+            ))}
           </tbody>
           <tfoot>
             <tr style={{ backgroundColor: '#F8F9FA' }}>
               <td colSpan={5} className="border px-3 py-2 text-xs font-semibold text-right" style={{ borderColor: '#DEE2E6' }}>
-                TOTAL
+                TOTAL (CIF {quoteData.destPort})
               </td>
               <td className="border px-3 py-2 text-xs text-right font-mono font-semibold" style={{ borderColor: '#DEE2E6' }}>
                 {fm(quoteData.totalAmount)}
@@ -195,24 +201,24 @@ h2 { font-size: 16px; margin: 16px 0 8px; border-bottom: 1px solid #ddd; padding
         </table>
 
         <p className="total-words text-xs mb-4">
-          SAY US DOLLARS: {numberToWords(quoteData.totalAmount)} ONLY.
+          SAY US DOLLARS: {numberToWords(totalNum)} ONLY.
         </p>
 
         <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs mb-6">
-          <p><strong>Incoterms:</strong> {quoteData.incoterm} 2020 - {quoteData.destination}</p>
+          <p><strong>Incoterms:</strong> CIF 2020 - {quoteData.destPort}</p>
           <p><strong>Payment:</strong> T/T 30% advance, 70% before shipment</p>
-          <p><strong>Delivery:</strong> 15-20 working days after order confirmation</p>
-          <p><strong>Loading Port:</strong> Shanghai, China</p>
-          <p><strong>Destination Port:</strong> {quoteData.destination}</p>
-          <p><strong>Packing:</strong> {quoteData.cartons} cartons, GW: {quoteData.grossWeight} kg</p>
+          <p><strong>Delivery:</strong> {quoteData.leadTimeDays} working days after order confirmation</p>
+          <p><strong>Loading Port:</strong> {quoteData.basePort}</p>
+          <p><strong>Destination Port:</strong> {quoteData.destPort}</p>
+          <p><strong>Packing:</strong> {quoteData.totalCartons} cartons, GW: {quoteData.totalGrossWeightKg} kg</p>
         </div>
 
         <div className="border-t pt-3 mb-6" style={{ borderColor: '#DEE2E6' }}>
           <p className="text-xs font-semibold mb-1" style={{ color: '#6C757D' }}>REMARKS</p>
           <ul className="text-xs list-disc pl-4" style={{ color: '#6C757D' }}>
-            <li>Price list version: {quoteData.priceListVersion}</li>
+            <li>Price list version: {quoteData.priceVersion}</li>
             <li>This PI is a draft for confirmation. Final terms subject to mutual agreement.</li>
-            <li>Insurance covered at 110% of invoice value against All Risks.</li>
+            <li>Insurance covered at 110% of invoice value against All Risks (0.3% rate).</li>
           </ul>
         </div>
 

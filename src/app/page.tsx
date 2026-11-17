@@ -10,22 +10,22 @@ type Phase = 'idle' | 'parsing' | 'clarify' | 'quoting' | 'success' | 'error';
 type Currency = 'USD' | 'EUR';
 
 interface ParsedData {
-  sku?: string;
-  skuQuery?: string;
-  qty: number;
-  qtyNote?: string;
-  destination?: string;
-  destinationNote?: string;
+  skuCode?: string | null;
+  skuQuery?: string | null;
+  quantity: number | null;
+  qtyNote?: string | null;
+  destPort?: string | null;
   incoterm: string;
-  company?: string;
+  company?: string | null;
   language: string;
   confidence: string;
   ambiguousFields: string[];
 }
 
 interface Candidate {
-  sku: string;
-  name: string;
+  skuCode: string;
+  model: string;
+  nameEn: string;
   nameCn: string;
 }
 
@@ -36,32 +36,47 @@ interface Question {
 }
 
 interface QuoteData {
-  sku: string;
-  productName: string;
-  productNameCn: string;
-  hsCode: string;
-  qty: number;
-  unitPrice: number;
-  goodsValue: number;
-  localCharges: number;
-  fob: number;
-  freight: number;
-  cfr: number;
-  insuranceRate: number;
-  insuranceCoverage: number;
-  insurance: number;
-  cif: number;
-  totalAmount: number;
+  ok: boolean;
+  skuCode: string;
+  model: string;
+  nameEn: string;
+  unit: string;
+  quantity: number;
+  tierMinQty: number;
+  unitPrice: string;
+  goodsValue: string;
+  localCharges: string;
+  fobValue: string;
+  freightCost: string;
+  cfrValue: string;
+  insuranceCost: string;
+  cifValue: string;
+  totalCartons: number;
+  totalGrossWeightKg: string;
   currency: string;
-  cartons: number;
-  grossWeight: number;
-  validity: string;
-  quoteDate: string;
-  exchangeRate: { snapshotTimeDisplay: string; appliedRate: number };
-  priceListVersion: string;
-  freightUpdate: string;
-  incoterm: string;
-  destination: string;
+  quoteCurrency: string;
+  fxPair: string;
+  fxRate: string;
+  fxSnapshotAt: string;
+  totalAmount: string;
+  validityUntil: string;
+  priceVersion: string;
+  incotermBase: string;
+  basePort: string;
+  destPort: string;
+  leadTimeDays: number;
+  hsCode: string;
+  piItems: Array<{
+    no: number;
+    model: string;
+    description: string;
+    hsCode: string;
+    qty: number;
+    unit: string;
+    unitPrice: string;
+    amount: string;
+  }>;
+  calcTrace: string;
 }
 
 interface ReplyDraft {
@@ -72,18 +87,13 @@ interface ReplyDraft {
 interface ErrorInfo {
   code: string;
   message: string;
-  suggestion: string;
 }
 
 // ============================================================
 // Helpers
 // ============================================================
-function formatMoney(amount: number, currency: string): string {
-  const formatted = amount.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return `${currency} ${formatted}`;
+function fmtAmount(amount: string, currency: string): string {
+  return `${currency} ${amount}`;
 }
 
 // ============================================================
@@ -108,7 +118,7 @@ export default function Page() {
 
   // ---- Core flow ----
   const runQuote = useCallback(async (parsed: ParsedData) => {
-    if (!parsed.sku || !parsed.destination) return;
+    if (!parsed.skuCode || !parsed.destPort || !parsed.quantity) return;
 
     setPhase('quoting');
     try {
@@ -116,12 +126,11 @@ export default function Page() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          sku: parsed.sku,
-          qty: parsed.qty,
-          destination: parsed.destination,
-          incoterm: parsed.incoterm || 'CIF',
-          currency,
-          quoteDate,
+          skuCode: parsed.skuCode,
+          quantity: parsed.quantity,
+          destPort: parsed.destPort,
+          today: quoteDate,
+          quoteCurrency: currency,
           company: parsed.company,
         }),
       });
@@ -139,7 +148,7 @@ export default function Page() {
         setReplyDraft(null);
       }
     } catch {
-      setErrorInfo({ code: 'NETWORK_ERROR', message: '网络请求失败', suggestion: '请检查网络后重试' });
+      setErrorInfo({ code: 'NETWORK_ERROR', message: '网络请求失败' });
       setPhase('error');
     }
   }, [currency, quoteDate]);
@@ -165,7 +174,7 @@ export default function Page() {
       const data = await res.json();
 
       if (!data.success) {
-        setErrorInfo(data.error || { code: 'UNKNOWN', message: '解析失败', suggestion: '请重试' });
+        setErrorInfo(data.error || { code: 'UNKNOWN', message: '解析失败' });
         setPhase('error');
         return;
       }
@@ -180,7 +189,7 @@ export default function Page() {
         await runQuote(data.parsed);
       }
     } catch {
-      setErrorInfo({ code: 'NETWORK_ERROR', message: '网络请求失败', suggestion: '请检查网络后重试' });
+      setErrorInfo({ code: 'NETWORK_ERROR', message: '网络请求失败' });
       setPhase('error');
     }
   }, [runQuote]);
@@ -217,14 +226,13 @@ export default function Page() {
       if (!answer) continue;
 
       if (q.id === 'sku') {
-        resolved.sku = answer;
+        resolved.skuCode = answer;
         resolved.skuQuery = undefined;
       } else if (q.id === 'qty') {
-        resolved.qty = parseInt(answer, 10);
+        resolved.quantity = parseInt(answer, 10);
         resolved.qtyNote = undefined;
       } else if (q.id === 'destination') {
-        resolved.destination = answer;
-        resolved.destinationNote = undefined;
+        resolved.destPort = answer;
       }
     }
 
@@ -418,8 +426,8 @@ export default function Page() {
             {(phase === 'parsing' || phase === 'quoting') && (
               <div className="border rounded-lg p-8 text-center print:hidden" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
                 <div
-                  className="w-8 h-8 border-2 border-t-transparent rounded-full animate-spin mx-auto mb-3"
-                  style={{ borderColor: '#DEE2E6', borderTopColor: 'transparent', borderLeftColor: '#1E3A5F', borderBottomColor: '#1E3A5F', borderRightColor: '#1E3A5F' }}
+                  className="w-8 h-8 border-2 rounded-full animate-spin mx-auto mb-3"
+                  style={{ borderColor: '#DEE2E6', borderLeftColor: '#1E3A5F', borderBottomColor: '#1E3A5F', borderRightColor: '#1E3A5F' }}
                 />
                 <p className="text-sm" style={{ color: '#6C757D' }}>
                   {phase === 'parsing' ? '正在解析询盘...' : '正在计算报价...'}
@@ -434,9 +442,9 @@ export default function Page() {
                 <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
                   <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>2. 抽取结果</h2>
                   <div className="grid grid-cols-2 gap-2 text-sm">
-                    <FieldRow label="型号" value={parsedData.skuQuery || parsedData.sku || '-'} warn={parsedData.ambiguousFields.includes('sku')} />
-                    <FieldRow label="数量" value={parsedData.qtyNote ? `约 ${parsedData.qty}` : String(parsedData.qty)} warn={parsedData.ambiguousFields.includes('qty')} />
-                    <FieldRow label="目的港" value={parsedData.destination || '-'} warn={parsedData.ambiguousFields.includes('destination')} />
+                    <FieldRow label="型号" value={parsedData.skuQuery || parsedData.skuCode || '-'} warn={parsedData.ambiguousFields.includes('sku')} />
+                    <FieldRow label="数量" value={parsedData.qtyNote ? `约 ${parsedData.quantity}` : String(parsedData.quantity)} warn={parsedData.ambiguousFields.includes('qty')} />
+                    <FieldRow label="目的港" value={parsedData.destPort || '-'} warn={parsedData.ambiguousFields.includes('destination')} />
                     <FieldRow label="贸易术语" value={parsedData.incoterm} />
                     <FieldRow label="客户公司" value={parsedData.company || '-'} />
                     <FieldRow label="语言" value={parsedData.language === 'en' ? 'English' : parsedData.language} />
@@ -470,8 +478,8 @@ export default function Page() {
                             />
                             {q.id === 'sku'
                               ? (() => {
-                                  const c = candidates.find((x) => x.sku === opt);
-                                  return c ? `${opt} - ${c.nameCn}` : opt;
+                                  const c = candidates.find((x) => x.skuCode === opt);
+                                  return c ? `${opt} - ${c.nameEn}` : opt;
                                 })()
                               : opt}
                           </label>
@@ -521,9 +529,9 @@ export default function Page() {
                 <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
                   <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>2. 抽取结果</h2>
                   <div className="grid grid-cols-2 gap-2 text-sm">
-                    <FieldRow label="型号" value={parsedData.sku || quoteResult.sku} />
-                    <FieldRow label="数量" value={`${parsedData.qty} pcs`} />
-                    <FieldRow label="目的港" value={parsedData.destination || quoteResult.destination} />
+                    <FieldRow label="型号" value={`${quoteResult.skuCode} (${quoteResult.model})`} />
+                    <FieldRow label="数量" value={`${quoteResult.quantity} ${quoteResult.unit}`} />
+                    <FieldRow label="目的港" value={quoteResult.destPort} />
                     <FieldRow label="贸易术语" value={parsedData.incoterm} />
                     <FieldRow label="客户公司" value={parsedData.company || '-'} />
                     <FieldRow label="置信度" value="高" />
@@ -536,26 +544,26 @@ export default function Page() {
                   <div className="overflow-x-auto -mx-1">
                     <table className="w-full text-sm min-w-[320px]">
                       <tbody>
-                        <QuoteRow label="单价 (Unit Price)" value={formatMoney(quoteResult.unitPrice, quoteResult.currency)} />
-                        <QuoteRow label={`货值 (${quoteResult.qty} pcs)`} value={formatMoney(quoteResult.goodsValue, quoteResult.currency)} />
-                        <QuoteRow label="本地费用 (Local Charges)" value={formatMoney(quoteResult.localCharges, quoteResult.currency)} />
-                        <QuoteRow label="FOB" value={formatMoney(quoteResult.fob, quoteResult.currency)} bold />
-                        <QuoteRow label={`海运费 (Freight to ${quoteResult.destination})`} value={formatMoney(quoteResult.freight, quoteResult.currency)} />
-                        <QuoteRow label="CFR" value={formatMoney(quoteResult.cfr, quoteResult.currency)} bold />
-                        <QuoteRow label={`保险费 (${(quoteResult.insuranceRate * 100).toFixed(1)}% x ${quoteResult.insuranceCoverage * 100}%)`} value={formatMoney(quoteResult.insurance, quoteResult.currency)} />
-                        <QuoteRow label="CIF" value={formatMoney(quoteResult.cif, quoteResult.currency)} bold highlight />
-                        <QuoteRow label="总额 (Total)" value={formatMoney(quoteResult.totalAmount, quoteResult.currency)} bold highlight />
+                        <QuoteRow label={`单价 (Unit Price)`} value={fmtAmount(quoteResult.unitPrice, quoteResult.currency)} />
+                        <QuoteRow label={`货值 (${quoteResult.quantity} ${quoteResult.unit})`} value={fmtAmount(quoteResult.goodsValue, quoteResult.currency)} />
+                        <QuoteRow label="本地费用 (Local Charges)" value={fmtAmount(quoteResult.localCharges, quoteResult.currency)} />
+                        <QuoteRow label="FOB" value={fmtAmount(quoteResult.fobValue, quoteResult.currency)} bold />
+                        <QuoteRow label={`海运费 (Freight to ${quoteResult.destPort})`} value={fmtAmount(quoteResult.freightCost, quoteResult.currency)} />
+                        <QuoteRow label="CFR" value={fmtAmount(quoteResult.cfrValue, quoteResult.currency)} bold />
+                        <QuoteRow label="保险费 (0.3% x 110%)" value={fmtAmount(quoteResult.insuranceCost, quoteResult.currency)} />
+                        <QuoteRow label="CIF" value={fmtAmount(quoteResult.cifValue, quoteResult.currency)} bold highlight />
+                        <QuoteRow label="总额 (Total)" value={fmtAmount(quoteResult.totalAmount, quoteResult.quoteCurrency)} bold highlight />
                       </tbody>
                     </table>
                   </div>
 
                   <div className="mt-4 pt-3 border-t grid grid-cols-2 gap-2 text-xs" style={{ borderColor: '#DEE2E6', color: '#6C757D' }}>
-                    <p>箱数: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.cartons} cartons</span></p>
-                    <p>毛重: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.grossWeight} kg</span></p>
-                    <p>有效期: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.validity}</span></p>
-                    <p>汇率快照: <span style={{ color: '#1a1a1a' }}>{quoteResult.exchangeRate.snapshotTimeDisplay}</span></p>
-                    <p>价格表版本: <span style={{ color: '#1a1a1a' }}>{quoteResult.priceListVersion}</span></p>
-                    <p>运价更新: <span style={{ color: '#1a1a1a' }}>{quoteResult.freightUpdate}</span></p>
+                    <p>箱数: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.totalCartons} cartons</span></p>
+                    <p>毛重: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.totalGrossWeightKg} kg</span></p>
+                    <p>有效期: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.validityUntil}</span></p>
+                    <p>汇率快照: <span style={{ color: '#1a1a1a' }}>{quoteResult.fxSnapshotAt || '2026-11-14 18:00'}</span></p>
+                    <p>价格表版本: <span style={{ color: '#1a1a1a' }}>{quoteResult.priceVersion}</span></p>
+                    <p>交期: <span style={{ color: '#1a1a1a' }}>{quoteResult.leadTimeDays} 工作日</span></p>
                   </div>
                 </div>
 
@@ -588,7 +596,7 @@ export default function Page() {
                 {/* PI Invoice */}
                 <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
                   <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>5. PI 形式发票</h2>
-                  <PIInvoice quoteData={quoteResult} parsedInfo={{ company: parsedData.company }} />
+                  <PIInvoice quoteData={quoteResult} parsedInfo={{ company: parsedData.company || undefined }} />
                 </div>
               </div>
             )}
@@ -600,9 +608,9 @@ export default function Page() {
                   <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
                     <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>2. 抽取结果</h2>
                     <div className="grid grid-cols-2 gap-2 text-sm">
-                      <FieldRow label="型号" value={parsedData.sku || parsedData.skuQuery || '-'} />
-                      <FieldRow label="数量" value={String(parsedData.qty)} />
-                      <FieldRow label="目的港" value={parsedData.destination || '-'} />
+                      <FieldRow label="型号" value={parsedData.skuCode || parsedData.skuQuery || '-'} />
+                      <FieldRow label="数量" value={String(parsedData.quantity)} />
+                      <FieldRow label="目的港" value={parsedData.destPort || '-'} />
                       <FieldRow label="贸易术语" value={parsedData.incoterm} />
                     </div>
                   </div>
@@ -618,10 +626,6 @@ export default function Page() {
                     <p>
                       <span className="font-medium" style={{ color: '#6C757D' }}>Message: </span>
                       <span style={{ color: '#495057' }}>{errorInfo.message}</span>
-                    </p>
-                    <p>
-                      <span className="font-medium" style={{ color: '#6C757D' }}>建议: </span>
-                      <span style={{ color: '#495057' }}>{errorInfo.suggestion}</span>
                     </p>
                   </div>
 
