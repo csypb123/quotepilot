@@ -8,6 +8,15 @@ const SAMPLE_TEXTS: Record<string, string> = {
   C: 'Hello,\n\nWe need 800 pcs of HS-2000A, CIF Santos, Brazil. Looking forward to your quotation.\n\nRegards,\nCarlos Silva\nBrasil Importacao S.A.',
 };
 
+// ---- Language detection ----
+function detectLanguage(text: string): string {
+  const zhChars = (text.match(/[\u4e00-\u9fff]/g) || []).length;
+  const enChars = (text.match(/[a-zA-Z]/g) || []).length;
+  if (zhChars > 0 && enChars > 0) return 'mixed';
+  if (zhChars > 0) return 'zh';
+  return 'en';
+}
+
 // ---- Rule-based inquiry parser ----
 function parseInquiryText(text: string) {
   if (!text || text.trim().length === 0) {
@@ -26,9 +35,10 @@ function parseInquiryText(text: string) {
   let qty: number | null = null;
   let qtyNote: string | null = null;
   // First try: number followed by pcs/pieces/units/sets
-  const qtyWithUnit = text.match(/(\d[\d,]*)\s*(?:pcs|pieces|units|sets)\b/i);
+  const qtyWithUnit = text.match(/(\d[\d,]*)\s*(?:pcs|pieces|units|sets)\b|(\d[\d,]*)\s*件/i);
   if (qtyWithUnit) {
-    qty = parseInt(qtyWithUnit[1].replace(/,/g, ''), 10);
+    const numStr = qtyWithUnit[1] || qtyWithUnit[2];
+    qty = parseInt(numStr.replace(/,/g, ''), 10);
   } else {
     // Fallback: standalone number not part of a product code
     const qtyStandalone = text.match(/(?:order|need|require|want|approximately|about|around)\s+(\d[\d,]*)/i);
@@ -36,7 +46,7 @@ function parseInquiryText(text: string) {
       qty = parseInt(qtyStandalone[1].replace(/,/g, ''), 10);
     }
   }
-  if (/\b(?:about|approximately|around|approx\.?)\b/i.test(text)) {
+  if (/\b(?:about|approximately|around|approx\.?)\b/i.test(text) || /大概|左右|约/.test(text)) {
     qtyNote = '约数';
   }
 
@@ -47,10 +57,18 @@ function parseInquiryText(text: string) {
     ROTTERDAM: 'ROTTERDAM',
     FELIXSTOWE: 'FELIXSTOWE',
     SANTOS: 'SANTOS',
+    '汉堡': 'HAMBURG',
+    '鹿特丹': 'ROTTERDAM',
+    '洛杉矶': 'LOSANGELES',
+    '桑托斯': 'SANTOS',
   };
   let destPort: string | null = null;
   for (const [keyword, portCode] of Object.entries(portKeywords)) {
-    if (new RegExp('\\b' + keyword + '\\b', 'i').test(text)) {
+    const isCJK = /[\u4e00-\u9fff]/.test(keyword);
+    const matched = isCJK
+      ? text.includes(keyword)
+      : new RegExp('\\b' + keyword + '\\b', 'i').test(text);
+    if (matched) {
       destPort = portCode;
       break;
     }
@@ -64,9 +82,17 @@ function parseInquiryText(text: string) {
       USA: 'LOSANGELES',
       'UNITED STATES': 'LOSANGELES',
       NETHERLANDS: 'ROTTERDAM',
+      '德国': 'HAMBURG',
+      '巴西': 'SANTOS',
+      '美国': 'LOSANGELES',
+      '荷兰': 'ROTTERDAM',
     };
     for (const [country, port] of Object.entries(countryMap)) {
-      if (new RegExp('\\b' + country + '\\b', 'i').test(text)) {
+      const isCJK = /[\u4e00-\u9fff]/.test(country);
+      const matched = isCJK
+        ? text.includes(country)
+        : new RegExp('\\b' + country + '\\b', 'i').test(text);
+      if (matched) {
         destPort = port;
         break;
       }
@@ -166,22 +192,46 @@ function parseInquiryText(text: string) {
 
   const isAmbiguous = ambiguousFields.length > 0;
 
-  // Build clarification questions
+  // Build clarification questions — 缺什么问什么
   const questions: Array<{ id: string; label: string; options: string[] }> = [];
-  if (matchedSkus.length > 1) {
+
+  // SKU questions
+  if (!skuKeyword) {
+    questions.push({
+      id: 'sku',
+      label: '请提供您要的产品型号或名称：',
+      options: [],
+    });
+  } else if (matchedSkus.length === 0) {
+    questions.push({
+      id: 'sku',
+      label: '价格表未找到该型号，请确认或转人工：',
+      options: [],
+    });
+  } else if (matchedSkus.length > 1) {
     questions.push({
       id: 'sku',
       label: '客户提到的型号对应多个产品，请确认具体型号：',
       options: matchedSkus.map((s) => s.skuCode),
     });
   }
-  if (qtyNote && qty) {
+
+  // Quantity questions
+  if (!qty) {
+    questions.push({
+      id: 'qty',
+      label: '请确认精确数量（影响价格档位）：',
+      options: [],
+    });
+  } else if (qtyNote) {
     questions.push({
       id: 'qty',
       label: '数量为约数，请确认精确数量（影响价格档位）：',
       options: [String(qty), String(Math.max(1, qty - 50)), String(Math.max(1, qty - 100))],
     });
   }
+
+  // Destination port questions
   if (!destPort) {
     questions.push({
       id: 'destination',
@@ -197,9 +247,9 @@ function parseInquiryText(text: string) {
     quantity: qty,
     qtyNote,
     destPort,
-    incoterm: incoterm || 'CIF',
+    incoterm: incoterm || 'UNKNOWN',
     company,
-    language: 'en',
+    language: detectLanguage(text),
     confidence: ambiguousFields.length === 0 ? 'high' : ambiguousFields.length <= 1 ? 'medium' : 'low',
     ambiguousFields,
   };

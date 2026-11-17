@@ -231,6 +231,11 @@ export default function Page() {
     handleParse(inputText);
   }, [inputText, handleParse]);
 
+  // ---- Clarify validation: all questions must have an answer ----
+  const allClarifyAnswered = questions.length > 0 && questions.every((q) => {
+    return !!(clarifyOther[q.id] || clarifyAnswers[q.id]);
+  });
+
   // ---- Clarify submit ----
   const handleClarifySubmit = useCallback(() => {
     if (!parsedData) return;
@@ -454,69 +459,104 @@ export default function Page() {
               {/* Clarification card */}
               <div className="border rounded-lg p-5" style={{ borderColor: '#FFC107', backgroundColor: '#FFFDF0' }}>
                 <h2 className="text-base font-semibold mb-3" style={{ color: '#856404' }}>需要澄清</h2>
-                <p className="text-xs mb-4" style={{ color: '#856404' }}>
-                  以下字段存在歧义或缺失，请逐项确认后提交。候选型号来自产品库检索。
-                </p>
 
-                {questions.map((q) => (
-                  <div key={q.id} className="mb-4">
-                    <p className="text-sm font-medium mb-2" style={{ color: '#495057' }}>{q.label}</p>
-                    <div className="space-y-1.5">
-                      {q.options.map((opt) => (
-                        <label key={opt} className="flex items-center gap-2 text-sm cursor-pointer" style={{ color: '#495057' }}>
-                          <input
-                            type="radio"
-                            name={`q-${q.id}`}
-                            value={opt}
-                            checked={clarifyAnswers[q.id] === opt && !clarifyOther[q.id]}
-                            onChange={() => {
-                              setClarifyAnswers((prev) => ({ ...prev, [q.id]: opt }));
-                              setClarifyOther((prev) => ({ ...prev, [q.id]: '' }));
-                            }}
-                            className="accent-amber-600"
-                          />
-                          {q.id === 'sku'
-                            ? (() => {
-                                const c = candidates.find((x) => x.skuCode === opt);
-                                return c ? `${opt} - ${c.nameEn}` : opt;
-                              })()
-                            : opt}
-                        </label>
-                      ))}
-                      <label className="flex items-center gap-2 text-sm" style={{ color: '#495057' }}>
-                        <input
-                          type="radio"
-                          name={`q-${q.id}`}
-                          checked={!!clarifyOther[q.id]}
-                          onChange={() => setClarifyAnswers((prev) => ({ ...prev, [q.id]: '' }))}
-                          className="accent-amber-600"
-                        />
-                        其他（自己填）
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="请输入..."
-                        value={clarifyOther[q.id] || ''}
-                        onChange={(e) => {
-                          setClarifyOther((prev) => ({ ...prev, [q.id]: e.target.value }));
-                          if (e.target.value) {
-                            setClarifyAnswers((prev) => ({ ...prev, [q.id]: '' }));
-                          }
-                        }}
-                        className="ml-7 w-48 border rounded px-2 py-1 text-xs focus:outline-none focus:ring-1"
-                        style={{ borderColor: '#DEE2E6' }}
-                      />
-                    </div>
+                {questions.length === 0 ? (
+                  <div className="text-sm" style={{ color: '#856404' }}>
+                    <p className="mb-3">信息不足，无法自动生成澄清问题。建议转人工处理。</p>
+                    <button
+                      onClick={() => setEscalated(true)}
+                      className="px-4 py-2 text-sm font-medium border rounded"
+                      style={{ borderColor: '#856404', color: '#856404' }}
+                    >
+                      转人工
+                    </button>
+                    {escalated && (
+                      <p className="text-xs mt-2" style={{ color: '#28A745' }}>已标记为人工处理</p>
+                    )}
                   </div>
-                ))}
+                ) : (
+                  <>
+                    <p className="text-xs mb-4" style={{ color: '#856404' }}>
+                      以下字段存在歧义或缺失，请逐项确认后提交。候选型号来自产品库检索。
+                    </p>
 
-                <button
-                  onClick={handleClarifySubmit}
-                  className="px-4 py-2 text-sm font-medium text-white rounded"
-                  style={{ backgroundColor: '#856404' }}
-                >
-                  提交澄清
-                </button>
+                    {questions.map((q) => (
+                      <div key={q.id} className="mb-4">
+                        <p className="text-sm font-medium mb-2" style={{ color: '#495057' }}>{q.label}</p>
+                        {q.options.length === 0 ? (
+                          /* Free text input for questions without options */
+                          <input
+                            type="text"
+                            placeholder="请输入..."
+                            value={clarifyOther[q.id] || ''}
+                            onChange={(e) => {
+                              setClarifyOther((prev) => ({ ...prev, [q.id]: e.target.value }));
+                            }}
+                            className="w-full border rounded px-3 py-2 text-sm focus:outline-none focus:ring-1"
+                            style={{ borderColor: '#DEE2E6' }}
+                          />
+                        ) : (
+                          /* Radio options */
+                          <div className="space-y-1.5">
+                            {q.options.map((opt) => (
+                              <label key={opt} className="flex items-center gap-2 text-sm cursor-pointer" style={{ color: '#495057' }}>
+                                <input
+                                  type="radio"
+                                  name={`q-${q.id}`}
+                                  value={opt}
+                                  checked={clarifyAnswers[q.id] === opt && !clarifyOther[q.id]}
+                                  onChange={() => {
+                                    setClarifyAnswers((prev) => ({ ...prev, [q.id]: opt }));
+                                    setClarifyOther((prev) => ({ ...prev, [q.id]: '' }));
+                                  }}
+                                  className="accent-amber-600"
+                                />
+                                {q.id === 'sku'
+                                  ? (() => {
+                                      const c = candidates.find((x) => x.skuCode === opt);
+                                      return c ? `${opt} - ${c.nameEn}` : opt;
+                                    })()
+                                  : opt}
+                              </label>
+                            ))}
+                            <label className="flex items-center gap-2 text-sm" style={{ color: '#495057' }}>
+                              <input
+                                type="radio"
+                                name={`q-${q.id}`}
+                                checked={!!clarifyOther[q.id]}
+                                onChange={() => setClarifyAnswers((prev) => ({ ...prev, [q.id]: '' }))}
+                                className="accent-amber-600"
+                              />
+                              其他（自己填）
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="请输入..."
+                              value={clarifyOther[q.id] || ''}
+                              onChange={(e) => {
+                                setClarifyOther((prev) => ({ ...prev, [q.id]: e.target.value }));
+                                if (e.target.value) {
+                                  setClarifyAnswers((prev) => ({ ...prev, [q.id]: '' }));
+                                }
+                              }}
+                              className="ml-7 w-48 border rounded px-2 py-1 text-xs focus:outline-none focus:ring-1"
+                              style={{ borderColor: '#DEE2E6' }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    ))}
+
+                    <button
+                      onClick={handleClarifySubmit}
+                      disabled={!allClarifyAnswered}
+                      className="px-4 py-2 text-sm font-medium text-white rounded disabled:opacity-40 disabled:cursor-not-allowed"
+                      style={{ backgroundColor: '#856404' }}
+                    >
+                      提交澄清
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           )}
