@@ -97,6 +97,27 @@ function fmtAmount(amount: string, currency: string): string {
 }
 
 // ============================================================
+// Sample data (display texts shown in textarea)
+// ============================================================
+const SAMPLES = [
+  {
+    id: 'A',
+    label: '示例1 · 型号歧义 300件',
+    text: '您好，我们想采购 HS2000 系列合页，数量大概 300 件左右，发到德国，请报个价。',
+  },
+  {
+    id: 'B',
+    label: '示例2 · 跨档 600件',
+    text: 'Dear Sir, this is Anna from Nordbau GmbH. Please quote 600 pcs of HS-2000A stainless steel hinge, CIF Hamburg. Payment 30% T/T deposit, 70% before shipment.',
+  },
+  {
+    id: 'C',
+    label: '示例3 · SANTOS 无运价 800件',
+    text: 'Please quote 800 pcs HS-2000A, CIF Santos, shipment in December.',
+  },
+];
+
+// ============================================================
 // Main Component
 // ============================================================
 export default function Page() {
@@ -194,16 +215,13 @@ export default function Page() {
     }
   }, [runQuote]);
 
-  // ---- Sample buttons ----
+  // ---- Sample buttons: fill textarea + immediately submit ----
   const handleSampleClick = useCallback((sampleId: string) => {
-    const samples: Record<string, string> = {
-      A: 'Dear Sir/Madam,\n\nWe are interested in your HS2000 series products. We would like to order approximately 300 pieces for our German market. Could you please quote us CIF basis?\n\nBest regards,\nHans Mueller\nMueller GmbH',
-      B: 'Dear Sales Team,\n\nWe would like to order 600 pcs of HS-2000A, CIF Hamburg. Please send us your best offer.\n\nThank you,\nSarah Johnson\nAtlantic Trading Ltd.',
-      C: 'Hello,\n\nWe need 800 pcs of HS-2000A, CIF Santos, Brazil. Looking forward to your quotation.\n\nRegards,\nCarlos Silva\nBrasil Importacao S.A.',
-    };
-    setInputText(samples[sampleId] || '');
+    const sample = SAMPLES.find((s) => s.id === sampleId);
+    if (!sample) return;
+    setInputText(sample.text);
     setActiveSampleId(sampleId);
-    handleParse(samples[sampleId], sampleId);
+    handleParse(sample.text, sampleId);
   }, [handleParse]);
 
   // ---- Submit free text ----
@@ -283,371 +301,370 @@ export default function Page() {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 py-6 print:p-0 print:max-w-none">
-        {/* Video placeholder */}
-        <div className="mb-6 print:hidden">
-          <h2 className="text-sm font-semibold mb-2" style={{ color: '#1E3A5F' }}>90 秒演示</h2>
-          <div
-            className="w-full rounded flex items-center justify-center border"
-            style={{ aspectRatio: '16/9', backgroundColor: '#E9ECEF', borderColor: '#DEE2E6', maxWidth: '640px' }}
-          >
-            <div className="text-center">
-              <div className="text-3xl mb-2" style={{ color: '#ADB5BD' }}>&#9654;</div>
-              <p className="text-xs" style={{ color: '#6C757D' }}>视频占位 · 待替换</p>
-            </div>
+
+        {/* Value proposition */}
+        <p className="text-sm mb-4 print:hidden" style={{ color: '#6C757D' }}>
+          粘贴客户询盘，30 秒生成可复核的 CIF 报价与 PI 形式发票。
+        </p>
+
+        {/* Sample buttons */}
+        <div className="mb-4 print:hidden">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
+            {SAMPLES.map((s) => (
+              <button
+                key={s.id}
+                onClick={() => handleSampleClick(s.id)}
+                className="px-4 text-sm border rounded transition-colors text-left sm:text-center"
+                style={{
+                  minHeight: '44px',
+                  borderColor: activeSampleId === s.id ? '#1E3A5F' : '#DEE2E6',
+                  backgroundColor: activeSampleId === s.id ? '#1E3A5F' : '#fff',
+                  color: activeSampleId === s.id ? '#fff' : '#495057',
+                }}
+              >
+                {s.label}
+              </button>
+            ))}
           </div>
-          <p className="text-xs mt-1" style={{ color: '#6C757D' }}>
-            如果视频或页面打不开，请扫二维码看离线演示
-          </p>
         </div>
 
-        {/* Main grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 print:block">
-          {/* Left: Input */}
-          <div className="print:hidden">
-            <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
-              <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>1. 粘贴客户询盘</h2>
+        {/* Input area */}
+        <div className="border rounded-lg p-5 mb-6 print:hidden" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
+          <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>1. 粘贴客户询盘</h2>
 
-              <textarea
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-                placeholder={`Dear Sales Team,\n\nWe would like to order 600 pcs of HS-2000A, CIF Hamburg.\nPlease send us your best offer.\n\nThank you,\nSarah Johnson\nAtlantic Trading Ltd.`}
-                className="w-full h-40 border rounded p-3 text-sm resize-y focus:outline-none focus:ring-1"
-                style={{ borderColor: '#DEE2E6', fontFamily: 'inherit', color: '#1a1a1a' }}
-              />
+          <textarea
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            placeholder={`Dear Sales Team,\n\nWe would like to order 600 pcs of HS-2000A, CIF Hamburg.\nPlease send us your best offer.\n\nThank you,\nSarah Johnson\nAtlantic Trading Ltd.`}
+            className="w-full border rounded p-3 text-sm resize-y focus:outline-none focus:ring-1"
+            style={{ borderColor: '#DEE2E6', fontFamily: 'inherit', color: '#1a1a1a', minHeight: '160px' }}
+          />
 
-              {/* Sample buttons */}
-              <div className="mt-3 mb-4">
-                <p className="text-xs mb-2" style={{ color: '#6C757D' }}>试用样例：</p>
-                <div className="flex flex-wrap gap-2">
-                  {[
-                    { id: 'A', label: 'A. 型号歧义' },
-                    { id: 'B', label: 'B. 数量跨档' },
-                    { id: 'C', label: 'C. 目的港无运价' },
-                  ].map((s) => (
-                    <button
-                      key={s.id}
-                      onClick={() => handleSampleClick(s.id)}
-                      className="px-3 py-1.5 text-xs border rounded transition-colors"
-                      style={{
-                        borderColor: activeSampleId === s.id ? '#1E3A5F' : '#DEE2E6',
-                        backgroundColor: activeSampleId === s.id ? '#1E3A5F' : '#fff',
-                        color: activeSampleId === s.id ? '#fff' : '#495057',
-                      }}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Dropdowns */}
-              <div className="grid grid-cols-2 gap-3 mb-4">
-                <div>
-                  <label className="block text-xs mb-1" style={{ color: '#6C757D' }}>报价币种</label>
-                  <select
-                    value={currency}
-                    onChange={(e) => setCurrency(e.target.value as Currency)}
-                    className="w-full border rounded px-3 py-2 text-sm focus:outline-none focus:ring-1"
-                    style={{ borderColor: '#DEE2E6', color: '#1a1a1a', backgroundColor: '#fff' }}
-                  >
-                    <option value="USD">USD</option>
-                    <option value="EUR">EUR</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs mb-1" style={{ color: '#6C757D' }}>报价日期</label>
-                  <input
-                    type="date"
-                    value={quoteDate}
-                    onChange={(e) => setQuoteDate(e.target.value)}
-                    className="w-full border rounded px-3 py-2 text-sm focus:outline-none focus:ring-1"
-                    style={{ borderColor: '#DEE2E6', color: '#1a1a1a' }}
-                  />
-                </div>
-              </div>
-
-              {/* Submit button */}
-              <button
-                onClick={handleSubmit}
-                disabled={!inputText.trim() || phase === 'parsing' || phase === 'quoting'}
-                className="w-full py-2.5 text-sm font-medium text-white rounded transition-colors disabled:opacity-50"
-                style={{ backgroundColor: '#1E3A5F' }}
+          {/* Dropdowns */}
+          <div className="grid grid-cols-2 gap-3 mt-4 mb-4">
+            <div>
+              <label className="block text-xs mb-1" style={{ color: '#6C757D' }}>报价币种</label>
+              <select
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value as Currency)}
+                className="w-full border rounded px-3 py-2 text-sm focus:outline-none focus:ring-1"
+                style={{ borderColor: '#DEE2E6', color: '#1a1a1a', backgroundColor: '#fff' }}
               >
-                {phase === 'parsing' ? '解析中...' : phase === 'quoting' ? '计算报价中...' : '解析并报价'}
-              </button>
-
-              <p className="text-xs mt-2 text-center" style={{ color: '#ADB5BD' }}>
-                预置样例不调用模型，结果固定可复现；自由输入才会调用模型解析。
-              </p>
-
-              {phase !== 'idle' && (
-                <button
-                  onClick={handleReset}
-                  className="w-full mt-2 py-2 text-xs border rounded transition-colors"
-                  style={{ borderColor: '#DEE2E6', color: '#6C757D' }}
-                >
-                  重置
-                </button>
-              )}
+                <option value="USD">USD</option>
+                <option value="EUR">EUR</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs mb-1" style={{ color: '#6C757D' }}>报价日期</label>
+              <input
+                type="date"
+                value={quoteDate}
+                onChange={(e) => setQuoteDate(e.target.value)}
+                className="w-full border rounded px-3 py-2 text-sm focus:outline-none focus:ring-1"
+                style={{ borderColor: '#DEE2E6', color: '#1a1a1a' }}
+              />
             </div>
           </div>
 
-          {/* Right: Results */}
-          <div>
-            {/* Idle state */}
-            {phase === 'idle' && (
-              <div className="border rounded-lg p-5 print:hidden" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
-                <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>工作流程</h2>
-                <div className="space-y-2">
-                  {[
-                    '解析询盘字段',
-                    '校验与澄清',
-                    '匹配产品型号',
-                    '查运价 / 汇率',
-                    '代码算价',
-                    '生成回信草稿',
-                    '人工确认',
-                  ].map((step, i) => (
-                    <div key={i} className="flex items-center gap-3 text-sm" style={{ color: '#495057' }}>
-                      <span
-                        className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium text-white flex-shrink-0"
-                        style={{ backgroundColor: '#1E3A5F' }}
-                      >
-                        {i + 1}
-                      </span>
-                      {step}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+          {/* Submit button */}
+          <button
+            onClick={handleSubmit}
+            disabled={!inputText.trim() || phase === 'parsing' || phase === 'quoting'}
+            className="w-full py-2.5 text-sm font-medium text-white rounded transition-colors disabled:opacity-50"
+            style={{ backgroundColor: '#1E3A5F' }}
+          >
+            {phase === 'parsing' ? '解析中...' : phase === 'quoting' ? '计算报价中...' : '解析并报价'}
+          </button>
 
-            {/* Loading state */}
-            {(phase === 'parsing' || phase === 'quoting') && (
-              <div className="border rounded-lg p-8 text-center print:hidden" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
-                <div
-                  className="w-8 h-8 border-2 rounded-full animate-spin mx-auto mb-3"
-                  style={{ borderColor: '#DEE2E6', borderLeftColor: '#1E3A5F', borderBottomColor: '#1E3A5F', borderRightColor: '#1E3A5F' }}
-                />
-                <p className="text-sm" style={{ color: '#6C757D' }}>
-                  {phase === 'parsing' ? '正在解析询盘...' : '正在计算报价...'}
-                </p>
-              </div>
-            )}
+          <p className="text-xs mt-2 text-center" style={{ color: '#ADB5BD' }}>
+            预置样例不调用模型，结果固定可复现；自由输入才会调用模型解析。
+          </p>
 
-            {/* Clarify state */}
-            {phase === 'clarify' && parsedData && (
-              <div className="space-y-4">
-                {/* Parsed result card */}
-                <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
-                  <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>2. 抽取结果</h2>
-                  <div className="grid grid-cols-2 gap-2 text-sm">
-                    <FieldRow label="型号" value={parsedData.skuQuery || parsedData.skuCode || '-'} warn={parsedData.ambiguousFields.includes('sku')} />
-                    <FieldRow label="数量" value={parsedData.qtyNote ? `约 ${parsedData.quantity}` : String(parsedData.quantity)} warn={parsedData.ambiguousFields.includes('qty')} />
-                    <FieldRow label="目的港" value={parsedData.destPort || '-'} warn={parsedData.ambiguousFields.includes('destination')} />
-                    <FieldRow label="贸易术语" value={parsedData.incoterm} />
-                    <FieldRow label="客户公司" value={parsedData.company || '-'} />
-                    <FieldRow label="语言" value={parsedData.language === 'en' ? 'English' : parsedData.language} />
-                    <FieldRow label="置信度" value={parsedData.confidence === 'high' ? '高' : parsedData.confidence === 'medium' ? '中' : '低'} warn={parsedData.confidence === 'low'} />
+          {phase !== 'idle' && (
+            <button
+              onClick={handleReset}
+              className="w-full mt-2 py-2 text-xs border rounded transition-colors"
+              style={{ borderColor: '#DEE2E6', color: '#6C757D' }}
+            >
+              重置
+            </button>
+          )}
+        </div>
+
+        {/* Results area */}
+        <div className="mb-6">
+          {/* Idle state */}
+          {phase === 'idle' && (
+            <div className="border rounded-lg p-5 print:hidden" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
+              <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>工作流程</h2>
+              <div className="space-y-2">
+                {[
+                  '解析询盘字段',
+                  '校验与澄清',
+                  '匹配产品型号',
+                  '查运价 / 汇率',
+                  '代码算价',
+                  '生成回信草稿',
+                  '人工确认',
+                ].map((step, i) => (
+                  <div key={i} className="flex items-center gap-3 text-sm" style={{ color: '#495057' }}>
+                    <span
+                      className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium text-white flex-shrink-0"
+                      style={{ backgroundColor: '#1E3A5F' }}
+                    >
+                      {i + 1}
+                    </span>
+                    {step}
                   </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Loading state */}
+          {(phase === 'parsing' || phase === 'quoting') && (
+            <div className="border rounded-lg p-8 text-center print:hidden" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
+              <div
+                className="w-8 h-8 border-2 rounded-full animate-spin mx-auto mb-3"
+                style={{ borderColor: '#DEE2E6', borderLeftColor: '#1E3A5F', borderBottomColor: '#1E3A5F', borderRightColor: '#1E3A5F' }}
+              />
+              <p className="text-sm" style={{ color: '#6C757D' }}>
+                {phase === 'parsing' ? '正在解析询盘...' : '正在计算报价...'}
+              </p>
+            </div>
+          )}
+
+          {/* Clarify state */}
+          {phase === 'clarify' && parsedData && (
+            <div className="space-y-4">
+              {/* Parsed result card */}
+              <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
+                <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>2. 抽取结果</h2>
+                <div className="grid grid-cols-2 gap-2 text-sm">
+                  <FieldRow label="型号" value={parsedData.skuQuery || parsedData.skuCode || '-'} warn={parsedData.ambiguousFields.includes('sku')} />
+                  <FieldRow label="数量" value={parsedData.qtyNote ? `约 ${parsedData.quantity}` : String(parsedData.quantity)} warn={parsedData.ambiguousFields.includes('qty')} />
+                  <FieldRow label="目的港" value={parsedData.destPort || '-'} warn={parsedData.ambiguousFields.includes('destination')} />
+                  <FieldRow label="贸易术语" value={parsedData.incoterm} />
+                  <FieldRow label="客户公司" value={parsedData.company || '-'} />
+                  <FieldRow label="语言" value={parsedData.language === 'en' ? 'English' : parsedData.language} />
+                  <FieldRow label="置信度" value={parsedData.confidence === 'high' ? '高' : parsedData.confidence === 'medium' ? '中' : '低'} warn={parsedData.confidence === 'low'} />
                 </div>
+              </div>
 
-                {/* Clarification card */}
-                <div className="border rounded-lg p-5" style={{ borderColor: '#FFC107', backgroundColor: '#FFFDF0' }}>
-                  <h2 className="text-base font-semibold mb-3" style={{ color: '#856404' }}>需要澄清</h2>
-                  <p className="text-xs mb-4" style={{ color: '#856404' }}>
-                    以下字段存在歧义或缺失，请逐项确认后提交。候选型号来自产品库检索。
-                  </p>
+              {/* Clarification card */}
+              <div className="border rounded-lg p-5" style={{ borderColor: '#FFC107', backgroundColor: '#FFFDF0' }}>
+                <h2 className="text-base font-semibold mb-3" style={{ color: '#856404' }}>需要澄清</h2>
+                <p className="text-xs mb-4" style={{ color: '#856404' }}>
+                  以下字段存在歧义或缺失，请逐项确认后提交。候选型号来自产品库检索。
+                </p>
 
-                  {questions.map((q) => (
-                    <div key={q.id} className="mb-4">
-                      <p className="text-sm font-medium mb-2" style={{ color: '#495057' }}>{q.label}</p>
-                      <div className="space-y-1.5">
-                        {q.options.map((opt) => (
-                          <label key={opt} className="flex items-center gap-2 text-sm cursor-pointer" style={{ color: '#495057' }}>
-                            <input
-                              type="radio"
-                              name={`q-${q.id}`}
-                              value={opt}
-                              checked={clarifyAnswers[q.id] === opt && !clarifyOther[q.id]}
-                              onChange={() => {
-                                setClarifyAnswers((prev) => ({ ...prev, [q.id]: opt }));
-                                setClarifyOther((prev) => ({ ...prev, [q.id]: '' }));
-                              }}
-                              className="accent-amber-600"
-                            />
-                            {q.id === 'sku'
-                              ? (() => {
-                                  const c = candidates.find((x) => x.skuCode === opt);
-                                  return c ? `${opt} - ${c.nameEn}` : opt;
-                                })()
-                              : opt}
-                          </label>
-                        ))}
-                        <label className="flex items-center gap-2 text-sm" style={{ color: '#495057' }}>
+                {questions.map((q) => (
+                  <div key={q.id} className="mb-4">
+                    <p className="text-sm font-medium mb-2" style={{ color: '#495057' }}>{q.label}</p>
+                    <div className="space-y-1.5">
+                      {q.options.map((opt) => (
+                        <label key={opt} className="flex items-center gap-2 text-sm cursor-pointer" style={{ color: '#495057' }}>
                           <input
                             type="radio"
                             name={`q-${q.id}`}
-                            checked={!!clarifyOther[q.id]}
-                            onChange={() => setClarifyAnswers((prev) => ({ ...prev, [q.id]: '' }))}
+                            value={opt}
+                            checked={clarifyAnswers[q.id] === opt && !clarifyOther[q.id]}
+                            onChange={() => {
+                              setClarifyAnswers((prev) => ({ ...prev, [q.id]: opt }));
+                              setClarifyOther((prev) => ({ ...prev, [q.id]: '' }));
+                            }}
                             className="accent-amber-600"
                           />
-                          其他（自己填）
+                          {q.id === 'sku'
+                            ? (() => {
+                                const c = candidates.find((x) => x.skuCode === opt);
+                                return c ? `${opt} - ${c.nameEn}` : opt;
+                              })()
+                            : opt}
                         </label>
+                      ))}
+                      <label className="flex items-center gap-2 text-sm" style={{ color: '#495057' }}>
                         <input
-                          type="text"
-                          placeholder="请输入..."
-                          value={clarifyOther[q.id] || ''}
-                          onChange={(e) => {
-                            setClarifyOther((prev) => ({ ...prev, [q.id]: e.target.value }));
-                            if (e.target.value) {
-                              setClarifyAnswers((prev) => ({ ...prev, [q.id]: '' }));
-                            }
-                          }}
-                          className="ml-7 w-48 border rounded px-2 py-1 text-xs focus:outline-none focus:ring-1"
-                          style={{ borderColor: '#DEE2E6' }}
+                          type="radio"
+                          name={`q-${q.id}`}
+                          checked={!!clarifyOther[q.id]}
+                          onChange={() => setClarifyAnswers((prev) => ({ ...prev, [q.id]: '' }))}
+                          className="accent-amber-600"
                         />
-                      </div>
+                        其他（自己填）
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="请输入..."
+                        value={clarifyOther[q.id] || ''}
+                        onChange={(e) => {
+                          setClarifyOther((prev) => ({ ...prev, [q.id]: e.target.value }));
+                          if (e.target.value) {
+                            setClarifyAnswers((prev) => ({ ...prev, [q.id]: '' }));
+                          }
+                        }}
+                        className="ml-7 w-48 border rounded px-2 py-1 text-xs focus:outline-none focus:ring-1"
+                        style={{ borderColor: '#DEE2E6' }}
+                      />
                     </div>
-                  ))}
+                  </div>
+                ))}
 
-                  <button
-                    onClick={handleClarifySubmit}
-                    className="px-4 py-2 text-sm font-medium text-white rounded"
-                    style={{ backgroundColor: '#856404' }}
-                  >
-                    提交澄清
-                  </button>
+                <button
+                  onClick={handleClarifySubmit}
+                  className="px-4 py-2 text-sm font-medium text-white rounded"
+                  style={{ backgroundColor: '#856404' }}
+                >
+                  提交澄清
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Success state */}
+          {phase === 'success' && parsedData && quoteResult && (
+            <div className="space-y-4">
+              {/* Parsed result */}
+              <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
+                <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>2. 抽取结果</h2>
+                <div className="grid grid-cols-2 gap-2 text-sm">
+                  <FieldRow label="型号" value={`${quoteResult.skuCode} (${quoteResult.model})`} />
+                  <FieldRow label="数量" value={`${quoteResult.quantity} ${quoteResult.unit}`} />
+                  <FieldRow label="目的港" value={quoteResult.destPort} />
+                  <FieldRow label="贸易术语" value={parsedData.incoterm} />
+                  <FieldRow label="客户公司" value={parsedData.company || '-'} />
+                  <FieldRow label="置信度" value="高" />
                 </div>
               </div>
-            )}
 
-            {/* Success state */}
-            {phase === 'success' && parsedData && quoteResult && (
-              <div className="space-y-4">
-                {/* Parsed result */}
+              {/* Quote detail */}
+              <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
+                <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>3. 报价明细</h2>
+                <div className="overflow-x-auto -mx-1">
+                  <table className="w-full text-sm min-w-[320px]">
+                    <tbody>
+                      <QuoteRow label={`单价 (Unit Price)`} value={fmtAmount(quoteResult.unitPrice, quoteResult.currency)} />
+                      <QuoteRow label={`货值 (${quoteResult.quantity} ${quoteResult.unit})`} value={fmtAmount(quoteResult.goodsValue, quoteResult.currency)} />
+                      <QuoteRow label="本地费用 (Local Charges)" value={fmtAmount(quoteResult.localCharges, quoteResult.currency)} />
+                      <QuoteRow label="FOB" value={fmtAmount(quoteResult.fobValue, quoteResult.currency)} bold />
+                      <QuoteRow label={`海运费 (Freight to ${quoteResult.destPort})`} value={fmtAmount(quoteResult.freightCost, quoteResult.currency)} />
+                      <QuoteRow label="CFR" value={fmtAmount(quoteResult.cfrValue, quoteResult.currency)} bold />
+                      <QuoteRow label="保险费 (0.3% x 110%)" value={fmtAmount(quoteResult.insuranceCost, quoteResult.currency)} />
+                      <QuoteRow label="CIF" value={fmtAmount(quoteResult.cifValue, quoteResult.currency)} bold highlight />
+                      <QuoteRow label="总额 (Total)" value={fmtAmount(quoteResult.totalAmount, quoteResult.quoteCurrency)} bold highlight />
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="mt-4 pt-3 border-t grid grid-cols-2 gap-2 text-xs" style={{ borderColor: '#DEE2E6', color: '#6C757D' }}>
+                  <p>箱数: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.totalCartons} cartons</span></p>
+                  <p>毛重: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.totalGrossWeightKg} kg</span></p>
+                  <p>有效期: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.validityUntil}</span></p>
+                  <p>汇率快照: <span style={{ color: '#1a1a1a' }}>{quoteResult.fxSnapshotAt || '2026-11-14 18:00'}</span></p>
+                  <p>价格表版本: <span style={{ color: '#1a1a1a' }}>{quoteResult.priceVersion}</span></p>
+                  <p>交期: <span style={{ color: '#1a1a1a' }}>{quoteResult.leadTimeDays} 工作日</span></p>
+                </div>
+              </div>
+
+              {/* Reply draft */}
+              {replyDraft && (
+                <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
+                  <div className="flex items-center justify-between mb-3">
+                    <h2 className="text-base font-semibold" style={{ color: '#1E3A5F' }}>4. 回信草稿</h2>
+                    <button
+                      onClick={handleCopyReply}
+                      className="px-3 py-1 text-xs border rounded transition-colors"
+                      style={{ borderColor: '#DEE2E6', color: copied ? '#28A745' : '#495057' }}
+                    >
+                      {copied ? '已复制' : '复制'}
+                    </button>
+                  </div>
+                  <div className="mb-2">
+                    <p className="text-xs font-medium" style={{ color: '#6C757D' }}>Subject:</p>
+                    <p className="text-sm" style={{ color: '#1a1a1a' }}>{replyDraft.subject}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium" style={{ color: '#6C757D' }}>Body:</p>
+                    <pre className="text-sm whitespace-pre-wrap mt-1 p-3 rounded border" style={{ color: '#1a1a1a', borderColor: '#DEE2E6', backgroundColor: '#F8F9FA', fontFamily: 'inherit' }}>
+                      {replyDraft.body}
+                    </pre>
+                  </div>
+                </div>
+              )}
+
+              {/* PI Invoice */}
+              <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
+                <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>5. PI 形式发票</h2>
+                <PIInvoice quoteData={quoteResult} parsedInfo={{ company: parsedData.company || undefined }} />
+              </div>
+            </div>
+          )}
+
+          {/* Error state */}
+          {phase === 'error' && errorInfo && (
+            <div className="space-y-4">
+              {parsedData && (
                 <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
                   <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>2. 抽取结果</h2>
                   <div className="grid grid-cols-2 gap-2 text-sm">
-                    <FieldRow label="型号" value={`${quoteResult.skuCode} (${quoteResult.model})`} />
-                    <FieldRow label="数量" value={`${quoteResult.quantity} ${quoteResult.unit}`} />
-                    <FieldRow label="目的港" value={quoteResult.destPort} />
+                    <FieldRow label="型号" value={parsedData.skuCode || parsedData.skuQuery || '-'} />
+                    <FieldRow label="数量" value={String(parsedData.quantity)} />
+                    <FieldRow label="目的港" value={parsedData.destPort || '-'} />
                     <FieldRow label="贸易术语" value={parsedData.incoterm} />
-                    <FieldRow label="客户公司" value={parsedData.company || '-'} />
-                    <FieldRow label="置信度" value="高" />
                   </div>
                 </div>
+              )}
 
-                {/* Quote detail */}
-                <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
-                  <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>3. 报价明细</h2>
-                  <div className="overflow-x-auto -mx-1">
-                    <table className="w-full text-sm min-w-[320px]">
-                      <tbody>
-                        <QuoteRow label={`单价 (Unit Price)`} value={fmtAmount(quoteResult.unitPrice, quoteResult.currency)} />
-                        <QuoteRow label={`货值 (${quoteResult.quantity} ${quoteResult.unit})`} value={fmtAmount(quoteResult.goodsValue, quoteResult.currency)} />
-                        <QuoteRow label="本地费用 (Local Charges)" value={fmtAmount(quoteResult.localCharges, quoteResult.currency)} />
-                        <QuoteRow label="FOB" value={fmtAmount(quoteResult.fobValue, quoteResult.currency)} bold />
-                        <QuoteRow label={`海运费 (Freight to ${quoteResult.destPort})`} value={fmtAmount(quoteResult.freightCost, quoteResult.currency)} />
-                        <QuoteRow label="CFR" value={fmtAmount(quoteResult.cfrValue, quoteResult.currency)} bold />
-                        <QuoteRow label="保险费 (0.3% x 110%)" value={fmtAmount(quoteResult.insuranceCost, quoteResult.currency)} />
-                        <QuoteRow label="CIF" value={fmtAmount(quoteResult.cifValue, quoteResult.currency)} bold highlight />
-                        <QuoteRow label="总额 (Total)" value={fmtAmount(quoteResult.totalAmount, quoteResult.quoteCurrency)} bold highlight />
-                      </tbody>
-                    </table>
-                  </div>
-
-                  <div className="mt-4 pt-3 border-t grid grid-cols-2 gap-2 text-xs" style={{ borderColor: '#DEE2E6', color: '#6C757D' }}>
-                    <p>箱数: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.totalCartons} cartons</span></p>
-                    <p>毛重: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.totalGrossWeightKg} kg</span></p>
-                    <p>有效期: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.validityUntil}</span></p>
-                    <p>汇率快照: <span style={{ color: '#1a1a1a' }}>{quoteResult.fxSnapshotAt || '2026-11-14 18:00'}</span></p>
-                    <p>价格表版本: <span style={{ color: '#1a1a1a' }}>{quoteResult.priceVersion}</span></p>
-                    <p>交期: <span style={{ color: '#1a1a1a' }}>{quoteResult.leadTimeDays} 工作日</span></p>
-                  </div>
+              <div className="border rounded-lg p-5" style={{ borderColor: '#DC3545', backgroundColor: '#FFF5F5' }}>
+                <h2 className="text-base font-semibold mb-2" style={{ color: '#DC3545' }}>算价失败</h2>
+                <div className="text-sm space-y-2">
+                  <p>
+                    <span className="font-medium" style={{ color: '#6C757D' }}>Error Code: </span>
+                    <span className="font-mono" style={{ color: '#DC3545' }}>{errorInfo.code}</span>
+                  </p>
+                  <p>
+                    <span className="font-medium" style={{ color: '#6C757D' }}>Message: </span>
+                    <span style={{ color: '#495057' }}>{errorInfo.message}</span>
+                  </p>
                 </div>
 
-                {/* Reply draft */}
-                {replyDraft && (
-                  <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
-                    <div className="flex items-center justify-between mb-3">
-                      <h2 className="text-base font-semibold" style={{ color: '#1E3A5F' }}>4. 回信草稿</h2>
-                      <button
-                        onClick={handleCopyReply}
-                        className="px-3 py-1 text-xs border rounded transition-colors"
-                        style={{ borderColor: '#DEE2E6', color: copied ? '#28A745' : '#495057' }}
-                      >
-                        {copied ? '已复制' : '复制'}
-                      </button>
-                    </div>
-                    <div className="mb-2">
-                      <p className="text-xs font-medium" style={{ color: '#6C757D' }}>Subject:</p>
-                      <p className="text-sm" style={{ color: '#1a1a1a' }}>{replyDraft.subject}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs font-medium" style={{ color: '#6C757D' }}>Body:</p>
-                      <pre className="text-sm whitespace-pre-wrap mt-1 p-3 rounded border" style={{ color: '#1a1a1a', borderColor: '#DEE2E6', backgroundColor: '#F8F9FA', fontFamily: 'inherit' }}>
-                        {replyDraft.body}
-                      </pre>
-                    </div>
-                  </div>
-                )}
-
-                {/* PI Invoice */}
-                <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
-                  <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>5. PI 形式发票</h2>
-                  <PIInvoice quoteData={quoteResult} parsedInfo={{ company: parsedData.company || undefined }} />
+                <div className="mt-4 flex gap-3">
+                  {!escalated ? (
+                    <button
+                      onClick={() => setEscalated(true)}
+                      className="px-4 py-2 text-sm font-medium text-white rounded"
+                      style={{ backgroundColor: '#DC3545' }}
+                    >
+                      转人工
+                    </button>
+                  ) : (
+                    <p className="text-sm py-2" style={{ color: '#28A745' }}>
+                      已标记为需人工处理，业务员将收到通知。
+                    </p>
+                  )}
                 </div>
               </div>
-            )}
+            </div>
+          )}
+        </div>
 
-            {/* Error state */}
-            {phase === 'error' && errorInfo && (
-              <div className="space-y-4">
-                {parsedData && (
-                  <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
-                    <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>2. 抽取结果</h2>
-                    <div className="grid grid-cols-2 gap-2 text-sm">
-                      <FieldRow label="型号" value={parsedData.skuCode || parsedData.skuQuery || '-'} />
-                      <FieldRow label="数量" value={String(parsedData.quantity)} />
-                      <FieldRow label="目的港" value={parsedData.destPort || '-'} />
-                      <FieldRow label="贸易术语" value={parsedData.incoterm} />
-                    </div>
-                  </div>
-                )}
-
-                <div className="border rounded-lg p-5" style={{ borderColor: '#DC3545', backgroundColor: '#FFF5F5' }}>
-                  <h2 className="text-base font-semibold mb-2" style={{ color: '#DC3545' }}>算价失败</h2>
-                  <div className="text-sm space-y-2">
-                    <p>
-                      <span className="font-medium" style={{ color: '#6C757D' }}>Error Code: </span>
-                      <span className="font-mono" style={{ color: '#DC3545' }}>{errorInfo.code}</span>
-                    </p>
-                    <p>
-                      <span className="font-medium" style={{ color: '#6C757D' }}>Message: </span>
-                      <span style={{ color: '#495057' }}>{errorInfo.message}</span>
-                    </p>
-                  </div>
-
-                  <div className="mt-4 flex gap-3">
-                    {!escalated ? (
-                      <button
-                        onClick={() => setEscalated(true)}
-                        className="px-4 py-2 text-sm font-medium text-white rounded"
-                        style={{ backgroundColor: '#DC3545' }}
-                      >
-                        转人工
-                      </button>
-                    ) : (
-                      <p className="text-sm py-2" style={{ color: '#28A745' }}>
-                        已标记为需人工处理，业务员将收到通知。
-                      </p>
-                    )}
-                  </div>
-                </div>
+        {/* Video placeholder (bottom of page) */}
+        <div className="mb-6 print:hidden">
+          <h2 className="text-sm font-semibold mb-2" style={{ color: '#1E3A5F' }}>90 秒演示</h2>
+          <div className="flex justify-center">
+            <div
+              className="w-full rounded flex items-center justify-center border"
+              style={{ maxWidth: '560px', maxHeight: '315px', aspectRatio: '16/9', backgroundColor: '#E9ECEF', borderColor: '#DEE2E6' }}
+            >
+              <div className="text-center">
+                <div className="text-3xl mb-2" style={{ color: '#ADB5BD' }}>&#9654;</div>
+                <p className="text-xs" style={{ color: '#6C757D' }}>视频占位 · 待替换</p>
               </div>
-            )}
+            </div>
           </div>
+          <p className="text-xs mt-1 text-center" style={{ color: '#6C757D' }}>
+            如果视频或页面打不开，请扫二维码看离线演示
+          </p>
         </div>
       </main>
 
