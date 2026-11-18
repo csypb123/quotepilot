@@ -6,7 +6,7 @@ const SUPPORTED_INCOTERMS = ['FOB', 'CFR', 'CIF'];
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { skuCode, quantity, destPort, today, quoteCurrency, incoterm, creditRequest } = body as {
+    const { skuCode, quantity, destPort, today, quoteCurrency, incoterm, creditRequest, fx } = body as {
       skuCode?: string;
       quantity?: number;
       destPort?: string;
@@ -14,6 +14,7 @@ export async function POST(request: Request) {
       quoteCurrency?: string;
       incoterm?: string;
       creditRequest?: boolean;
+      fx?: { rate: number; rates?: { EUR?: number; GBP?: number }; source: string; fetchedAt: string } | null;
     };
 
     if (!skuCode || !quantity || !destPort || !today) {
@@ -42,6 +43,7 @@ export async function POST(request: Request) {
       today,
       quoteCurrency: quoteCurrency || '',
       incoterm: inco,
+      fx: (fx || null) as any,
     });
 
     // A1: Reply draft unit price line follows incoterm

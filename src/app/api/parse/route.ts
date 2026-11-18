@@ -27,9 +27,13 @@ function parseInquiryText(text: string) {
 
   // Extract Incoterm
   let incoterm: string | null = null;
-  if (/\bCIF\b/i.test(text)) incoterm = 'CIF';
-  else if (/\bCFR\b/i.test(text)) incoterm = 'CFR';
-  else if (/\bFOB\b/i.test(text)) incoterm = 'FOB';
+  const ALL_INCOTERMS = ['EXW','FCA','CPT','CIP','DPU','DAP','DDP','FAS','FOB','CFR','CIF'];
+  for (const term of ALL_INCOTERMS) {
+    if (new RegExp('\\b' + term + '\\b', 'i').test(text)) {
+      incoterm = term;
+      break;
+    }
+  }
 
   // Extract quantity - prioritize numbers followed by quantity words
   let qty: number | null = null;

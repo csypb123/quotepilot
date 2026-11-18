@@ -224,6 +224,7 @@ export function calcQuote({
   containerType = "",
   localCharges = DEFAULT_LOCAL_CHARGES,
   incoterm = "CIF",
+  fx = null,
 }) {
   const product = PRODUCTS[String(skuCode || "").trim().toUpperCase()];
   if (!product) throw new QuoteError("PRODUCT_NOT_FOUND", `价格表里没有 SKU：${skuCode || "(空)"}`);
@@ -294,19 +295,36 @@ export function calcQuote({
   const quoteCcy = String(quoteCurrency || product.currency).toUpperCase();
   let fxPair = "";
   let fxRate = 1;
+  // fxSource / fxSnapshot: use live fx if provided, else locked fixture
+  const fxSource = fx ? (fx.source || "live") : "locked-fixture";
+  const fxSnapshotDisplay = fx ? (fx.fetchedAt || "") : (FX.snapshotAt ? "2026-11-14 18:00" : "");
   // totalAmount follows the requested incoterm
   const baseCents = incoterm === 'FOB' ? fobCents : incoterm === 'CFR' ? cfrCents : cifCents;
   let totalCents = baseCents;
   if (quoteCcy !== product.currency) {
     const direct = `${product.currency}/${quoteCcy}`;
     const inverse = `${quoteCcy}/${product.currency}`;
-    if (FX.rates[direct]) {
+    // Try live fx first, then locked fixture
+    if (fx) {
+      if (quoteCcy === "CNY" && fx.rate) {
+        fxPair = direct;
+        fxRate = fx.rate;
+      } else if (quoteCcy === "EUR" && fx.rates && fx.rates.EUR) {
+        fxPair = direct;
+        fxRate = fx.rates.EUR;
+      } else if (quoteCcy === "GBP" && fx.rates && fx.rates.GBP) {
+        fxPair = direct;
+        fxRate = fx.rates.GBP;
+      }
+    }
+    if (!fxPair && FX.rates[direct]) {
       fxPair = direct;
       fxRate = FX.rates[direct];
-    } else if (FX.rates[inverse]) {
+    } else if (!fxPair && FX.rates[inverse]) {
       fxPair = direct;
       fxRate = Number((1 / FX.rates[inverse]).toFixed(6));
-    } else {
+    }
+    if (!fxPair) {
       throw new QuoteError("FX_RATE_NOT_FOUND", `缺少汇率 ${direct}（含反向 ${inverse}）`);
     }
     totalCents = Math.round(baseCents * fxRate * (1 + POLICY.fxBufferRatio));
@@ -336,7 +354,8 @@ export function calcQuote({
     quoteCurrency: quoteCcy,
     fxPair,
     fxRate: String(fxRate),
-    fxSnapshotAt: fxPair ? FX.snapshotAt : "",
+    fxSnapshotAt: fxPair ? fxSnapshotDisplay : "",
+    fxSource,
     totalAmount: fmt(totalCents),
     validityUntil,
     priceVersion: product.priceVersion,

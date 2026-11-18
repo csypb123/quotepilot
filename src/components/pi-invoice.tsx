@@ -38,9 +38,16 @@ interface ParsedInfo {
   incoterm?: string;
 }
 
+interface FxInfo {
+  rate: number;
+  source: string;
+  fetchedAt: string;
+}
+
 interface PIInvoiceProps {
   quoteData: QuoteData;
   parsedInfo: ParsedInfo;
+  fxInfo?: FxInfo;
 }
 
 function fmtAmount(amount: string, currency: string): string {
@@ -70,7 +77,7 @@ function numberToWords(num: number): string {
   return result;
 }
 
-export function PIInvoice({ quoteData, parsedInfo }: PIInvoiceProps) {
+export function PIInvoice({ quoteData, parsedInfo, fxInfo }: PIInvoiceProps) {
   const fm = useCallback((amount: string) => fmtAmount(amount, quoteData.quoteCurrency), [quoteData.quoteCurrency]);
   const piDate = quoteData.validityUntil; // Use as reference
   const piNo = `PI-${piDate.replace(/-/g, '')}-001`;
@@ -225,6 +232,9 @@ h2 { font-size: 16px; margin: 16px 0 8px; border-bottom: 1px solid #ddd; padding
             <li>Price list version: {quoteData.priceVersion}</li>
             <li>This PI is a draft for confirmation. Final terms subject to mutual agreement.</li>
             <li>Insurance covered at 110% of invoice value against All Risks (0.3% rate).</li>
+            {fxInfo && (
+              <li>Exchange rate USD/CNY {fxInfo.rate.toFixed(4)} as of {fxInfo.fetchedAt} CST (source: {fxInfo.source}). Rate locked at quotation and valid until {quoteData.validityUntil}.</li>
+            )}
           </ul>
         </div>
 

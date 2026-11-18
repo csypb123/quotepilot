@@ -101,6 +101,27 @@ function fmtAmount(amount: string, currency: string): string {
 }
 
 // ============================================================
+// FX Snapshot (locked fixture as initial, live rate fetched on load)
+// ============================================================
+interface FxSnapshot {
+  rate: number;
+  rates?: { EUR?: number; GBP?: number };
+  source: string;
+  fetchedAt: string;
+  isLive: boolean;
+}
+
+const LOCKED_FX: FxSnapshot = {
+  rate: 7.18,
+  source: 'locked-fixture',
+  fetchedAt: '2026-11-14 18:00',
+  isLive: false,
+};
+
+// Freight update date (max of FREIGHT.updatedOn, manually maintained)
+const FREIGHT_UPDATED = '2026-11-10';
+
+// ============================================================
 // Sample data (display texts shown in textarea)
 // ============================================================
 const SAMPLES = [
@@ -140,12 +161,46 @@ export default function Page() {
   const [copied, setCopied] = useState(false);
   const [escalated, setEscalated] = useState(false);
   const [activeSampleId, setActiveSampleId] = useState<string | null>(null);
+  const [fxSnapshot, setFxSnapshot] = useState<FxSnapshot>(LOCKED_FX);
+  const [fxLoading, setFxLoading] = useState(false);
 
   // A4: Default quote date = today (Asia/Shanghai)
   useEffect(() => {
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
     setQuoteDate(today);
   }, []);
+
+  // FX: fetch live rate on page load (non-blocking, initial = locked fixture)
+  const fetchFx = useCallback(async () => {
+    setFxLoading(true);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6000);
+    try {
+      const res = await fetch('/api/fx', { signal: controller.signal });
+      const data = await res.json();
+      if (data.ok) {
+        setFxSnapshot({
+          rate: data.rate,
+          rates: data.rates,
+          source: data.source,
+          fetchedAt: data.fetchedAt,
+          isLive: true,
+        });
+      }
+      // If !data.ok, keep locked fixture (already initial state)
+    } catch {
+      // Keep locked fixture on network error
+    } finally {
+      clearTimeout(timeout);
+      setFxLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { fetchFx(); }, [fetchFx]);
+
+  // Freight expiry check
+  const freightAge = Math.floor((Date.now() - new Date(FREIGHT_UPDATED + 'T00:00:00Z').getTime()) / 86400000);
+  const freightExpired = freightAge > 7;
 
   // ---- Core flow ----
   const runQuote = useCallback(async (parsed: ParsedData) => {
@@ -165,6 +220,9 @@ export default function Page() {
           company: parsed.company,
           incoterm: parsed.incoterm,
           creditRequest: parsed.credit_request || false,
+          fx: fxSnapshot.isLive
+            ? { rate: fxSnapshot.rate, rates: fxSnapshot.rates, source: fxSnapshot.source, fetchedAt: fxSnapshot.fetchedAt }
+            : null,
         }),
       });
       const data = await res.json();
@@ -184,7 +242,7 @@ export default function Page() {
       setErrorInfo({ code: 'NETWORK_ERROR', message: '网络请求失败' });
       setPhase('error');
     }
-  }, [currency, quoteDate]);
+  }, [currency, quoteDate, fxSnapshot]);
 
   const handleParse = useCallback(async (text: string, sampleId?: string) => {
     setPhase('parsing');
@@ -311,9 +369,28 @@ export default function Page() {
           <h1 className="text-lg font-semibold" style={{ color: '#1E3A5F' }}>
             QuotePilot <span className="font-normal text-sm" style={{ color: '#6C757D' }}>· 询盘报价助手</span>
           </h1>
-          <p className="text-xs" style={{ color: '#6C757D' }}>
-            价格表 V2026-10-A ｜ 汇率快照 2026-11-14 18:00 ｜ 运价更新 2026-11-10
-          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" style={{ color: '#6C757D' }}>
+            <span>价格表 V2026-10-A</span>
+            <span style={{ color: fxSnapshot.isLive ? '#28A745' : '#FFC107' }}>
+              {fxSnapshot.isLive
+                ? `汇率 USD/CNY ${fxSnapshot.rate.toFixed(4)} ｜ 取自 ${fxSnapshot.source} ｜ ${fxSnapshot.fetchedAt}`
+                : `汇率 USD/CNY ${fxSnapshot.rate.toFixed(2)} ｜ 取数失败，使用锁定汇率（${fxSnapshot.fetchedAt}）`}
+            </span>
+            <button
+              onClick={fetchFx}
+              disabled={fxLoading}
+              className="px-2 py-0.5 border rounded text-xs transition-colors disabled:opacity-50"
+              style={{ borderColor: '#DEE2E6', color: '#1E3A5F' }}
+            >
+              {fxLoading ? '刷新中...' : '刷新汇率'}
+            </button>
+            <span>
+              运价更新 {FREIGHT_UPDATED}
+            </span>
+            {freightExpired && (
+              <span style={{ color: '#FFC107' }}>运价可能已过期，请业务员确认</span>
+            )}
+          </div>
         </div>
       </header>
 
@@ -636,9 +713,11 @@ export default function Page() {
                   <p>箱数: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.totalCartons} cartons</span></p>
                   <p>毛重: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.totalGrossWeightKg} kg</span></p>
                   <p>有效期: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.validityUntil}</span></p>
-                  <p>汇率快照: <span style={{ color: '#1a1a1a' }}>{quoteResult.fxSnapshotAt || '2026-11-14 18:00'}</span></p>
                   <p>价格表版本: <span style={{ color: '#1a1a1a' }}>{quoteResult.priceVersion}</span></p>
                   <p>交期: <span style={{ color: '#1a1a1a' }}>{quoteResult.leadTimeDays} 工作日</span></p>
+                </div>
+                <div className="mt-2 text-xs" style={{ color: '#6C757D' }}>
+                  汇率 USD/CNY {fxSnapshot.rate.toFixed(4)}（来源 {fxSnapshot.source}，快照 {fxSnapshot.fetchedAt}，随报价有效期至 {quoteResult.validityUntil}）
                 </div>
               </div>
 
@@ -671,7 +750,7 @@ export default function Page() {
               {/* PI Invoice */}
               <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
                 <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>5. PI 形式发票</h2>
-                <PIInvoice quoteData={quoteResult} parsedInfo={{ company: parsedData.company || undefined, incoterm: parsedData.incoterm }} />
+                <PIInvoice quoteData={quoteResult} parsedInfo={{ company: parsedData.company || undefined, incoterm: parsedData.incoterm }} fxInfo={fxSnapshot.isLive ? { rate: fxSnapshot.rate, source: fxSnapshot.source, fetchedAt: fxSnapshot.fetchedAt } : undefined} />
               </div>
             </div>
           )}
