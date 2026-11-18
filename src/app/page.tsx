@@ -121,6 +121,25 @@ const LOCKED_FX: FxSnapshot = {
 // Freight update date (max of FREIGHT.updatedOn, manually maintained)
 const FREIGHT_UPDATED = '2026-11-10';
 
+// All 5 SKUs for clarification and info drawer
+const ALL_SKUS = [
+  { skuCode: 'QP-001', model: 'HS-2000A', nameCn: '不锈钢合页', nameEn: 'Stainless Steel Hinge HS-2000A', series: 'HS-2000 系列' },
+  { skuCode: 'QP-002', model: 'HS-2000B', nameCn: '液压缓冲合页', nameEn: 'Hydraulic Damped Hinge HS-2000B', series: 'HS-2000 系列' },
+  { skuCode: 'QP-003', model: 'HS-2000C', nameCn: '隐藏式合页', nameEn: 'Concealed Hinge HS-2000C', series: 'HS-2000 系列' },
+  { skuCode: 'QP-004', model: 'CW-500', nameCn: '磁力门吸', nameEn: 'Magnetic Door Stopper CW-500', series: '' },
+  { skuCode: 'QP-005', model: 'TB-900', nameCn: '安装工具包', nameEn: 'Installation Tool Kit TB-900', series: '' },
+];
+
+// All 6 ports for info drawer
+const ALL_PORTS = [
+  { code: 'HAMBURG', nameCn: '汉堡', nameEn: 'Hamburg', hasFreight: true },
+  { code: 'ROTTERDAM', nameCn: '鹿特丹', nameEn: 'Rotterdam', hasFreight: true },
+  { code: 'LOS ANGELES', nameCn: '洛杉矶', nameEn: 'Los Angeles', hasFreight: true },
+  { code: 'FELIXSTOWE', nameCn: '费利克斯托', nameEn: 'Felixstowe', hasFreight: true },
+  { code: 'SHANGHAI', nameCn: '上海', nameEn: 'Shanghai', hasFreight: false, note: '起运港，不计运费' },
+  { code: 'JEBEL ALI', nameCn: '杰贝阿里', nameEn: 'Jebel Ali', hasFreight: false },
+];
+
 // ============================================================
 // Sample data (display texts shown in textarea)
 // ============================================================
@@ -163,6 +182,7 @@ export default function Page() {
   const [activeSampleId, setActiveSampleId] = useState<string | null>(null);
   const [fxSnapshot, setFxSnapshot] = useState<FxSnapshot>(LOCKED_FX);
   const [fxLoading, setFxLoading] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   // A4: Default quote date = today (Asia/Shanghai)
   useEffect(() => {
@@ -403,6 +423,19 @@ export default function Page() {
           粘贴客户询盘，30 秒生成可复核的 CIF 报价与 PI 形式发票。
         </p>
 
+        {/* Scope info bar */}
+        <button
+          onClick={() => setDrawerOpen(!drawerOpen)}
+          className="w-full text-left mb-4 px-3 py-1.5 border rounded text-xs flex items-center justify-between print:hidden transition-colors"
+          style={{ borderColor: '#DEE2E6', backgroundColor: '#fff', color: '#6C757D', minHeight: '32px' }}
+        >
+          <span>
+            5 个型号 · 6 个港口 · FOB/CFR/CIF · 汇率实时 · 运价 {FREIGHT_UPDATED} 更新
+            <span className="hidden sm:inline" style={{ color: '#ADB5BD' }}> ｜ 5 models · 6 ports · FOB/CFR/CIF · Live FX · Freight updated {FREIGHT_UPDATED}</span>
+          </span>
+          <span className="flex-shrink-0 ml-2" style={{ transform: drawerOpen ? 'rotate(90deg)' : 'none', transition: 'transform 200ms' }}>&#9654;</span>
+        </button>
+
         {/* Sample buttons */}
         <div className="mb-4 print:hidden">
           <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
@@ -586,8 +619,56 @@ export default function Page() {
                             className="w-full border rounded px-3 py-2 text-sm focus:outline-none focus:ring-1"
                             style={{ borderColor: '#DEE2E6' }}
                           />
+                        ) : q.id === 'sku' ? (
+                          /* SKU question: show all 5 SKUs as buttons */
+                          <div className="space-y-1.5">
+                            {ALL_SKUS.map((s) => (
+                              <label key={s.skuCode} className="flex items-center gap-2 text-sm cursor-pointer" style={{ color: '#495057' }}>
+                                <input
+                                  type="radio"
+                                  name={`q-${q.id}`}
+                                  value={s.skuCode}
+                                  checked={clarifyAnswers[q.id] === s.skuCode && !clarifyOther[q.id]}
+                                  onChange={() => {
+                                    setClarifyAnswers((prev) => ({ ...prev, [q.id]: s.skuCode }));
+                                    setClarifyOther((prev) => ({ ...prev, [q.id]: '' }));
+                                  }}
+                                  className="accent-amber-600"
+                                />
+                                <span className="font-mono text-xs font-medium" style={{ color: '#1E3A5F' }}>{s.skuCode}</span>
+                                <span>{s.model}</span>
+                                <span>{s.nameCn}</span>
+                                {s.series && (
+                                  <span className="px-1 py-0.5 rounded text-[10px]" style={{ backgroundColor: '#E8F0FE', color: '#1E3A5F' }}>{s.series}</span>
+                                )}
+                              </label>
+                            ))}
+                            <label className="flex items-center gap-2 text-sm" style={{ color: '#495057' }}>
+                              <input
+                                type="radio"
+                                name={`q-${q.id}`}
+                                checked={!!clarifyOther[q.id]}
+                                onChange={() => setClarifyAnswers((prev) => ({ ...prev, [q.id]: '' }))}
+                                className="accent-amber-600"
+                              />
+                              其他（自己填）
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="请输入..."
+                              value={clarifyOther[q.id] || ''}
+                              onChange={(e) => {
+                                setClarifyOther((prev) => ({ ...prev, [q.id]: e.target.value }));
+                                if (e.target.value) {
+                                  setClarifyAnswers((prev) => ({ ...prev, [q.id]: '' }));
+                                }
+                              }}
+                              className="ml-7 w-48 border rounded px-2 py-1 text-xs focus:outline-none focus:ring-1"
+                              style={{ borderColor: '#DEE2E6' }}
+                            />
+                          </div>
                         ) : (
-                          /* Radio options */
+                          /* Radio options for non-SKU questions */
                           <div className="space-y-1.5">
                             {q.options.map((opt) => (
                               <label key={opt} className="flex items-center gap-2 text-sm cursor-pointer" style={{ color: '#495057' }}>
@@ -602,12 +683,7 @@ export default function Page() {
                                   }}
                                   className="accent-amber-600"
                                 />
-                                {q.id === 'sku'
-                                  ? (() => {
-                                      const c = candidates.find((x) => x.skuCode === opt);
-                                      return c ? `${opt} - ${c.nameEn}` : opt;
-                                    })()
-                                  : opt}
+                                {opt}
                               </label>
                             ))}
                             <label className="flex items-center gap-2 text-sm" style={{ color: '#495057' }}>
@@ -835,6 +911,102 @@ export default function Page() {
           本工具只生成报价草稿；发送、让价、账期必须由业务员人工确认。
         </p>
       </footer>
+
+      {/* Scope drawer overlay */}
+      {drawerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center pt-16 px-4 print:hidden"
+          style={{ backgroundColor: 'rgba(0,0,0,0.35)' }}
+          onClick={() => setDrawerOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg border rounded-lg p-5 max-h-[80vh] overflow-y-auto"
+            style={{ backgroundColor: '#fff', borderColor: '#DEE2E6' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-semibold" style={{ color: '#1E3A5F' }}>支持范围 Supported Scope</h3>
+              <button
+                onClick={() => setDrawerOpen(false)}
+                className="text-xs px-2 py-1 border rounded"
+                style={{ borderColor: '#DEE2E6', color: '#6C757D' }}
+              >
+                关闭 Close
+              </button>
+            </div>
+
+            {/* Models */}
+            <div className="mb-4">
+              <p className="text-xs font-semibold mb-2" style={{ color: '#1E3A5F' }}>型号 Models（5 个）</p>
+              <div className="space-y-1">
+                {ALL_SKUS.map((s) => (
+                  <div key={s.skuCode} className="text-xs flex items-center gap-2" style={{ color: '#495057' }}>
+                    <span className="font-mono font-medium" style={{ color: '#1E3A5F', minWidth: '52px' }}>{s.skuCode}</span>
+                    <span>{s.model}</span>
+                    <span>{s.nameCn}</span>
+                    {s.series && (
+                      <span className="px-1 py-0.5 rounded text-[10px]" style={{ backgroundColor: '#E8F0FE', color: '#1E3A5F' }}>{s.series}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <p className="text-[10px] mt-1" style={{ color: '#ADB5BD' }}>
+                QP-001/002/003 属 HS-2000 系列 · QP-001/002/003 belong to HS-2000 series
+              </p>
+            </div>
+
+            {/* Ports */}
+            <div className="mb-4">
+              <p className="text-xs font-semibold mb-2" style={{ color: '#1E3A5F' }}>港口 Ports（6 个）</p>
+              <div className="space-y-1">
+                {ALL_PORTS.map((p) => (
+                  <div key={p.code} className="text-xs flex items-center gap-2" style={{ color: '#495057' }}>
+                    <span className="font-mono font-medium" style={{ color: '#1E3A5F', minWidth: '90px' }}>{p.code}</span>
+                    <span>{p.nameCn}</span>
+                    <span style={{ color: '#ADB5BD' }}>{p.nameEn}</span>
+                    {p.note ? (
+                      <span className="text-[10px]" style={{ color: '#6C757D' }}>{p.note}</span>
+                    ) : p.hasFreight ? (
+                      <span className="px-1 py-0.5 rounded text-[10px]" style={{ backgroundColor: '#D4EDDA', color: '#155724' }}>有运价</span>
+                    ) : (
+                      <span className="px-1 py-0.5 rounded text-[10px]" style={{ backgroundColor: '#F8D7DA', color: '#721C24' }}>无运价</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Incoterms */}
+            <div className="mb-4">
+              <p className="text-xs font-semibold mb-2" style={{ color: '#1E3A5F' }}>贸易术语 Incoterms</p>
+              <p className="text-xs" style={{ color: '#495057' }}>
+                仅支持 <strong>FOB / CFR / CIF</strong>；DDP 等其他术语一律 UNSUPPORTED_INCOTERM 转人工。
+                <br />
+                <span style={{ color: '#ADB5BD' }}>Only FOB / CFR / CIF supported. Other terms (e.g. DDP) → UNSUPPORTED_INCOTERM.</span>
+              </p>
+            </div>
+
+            {/* Freight freshness */}
+            <div className="mb-4">
+              <p className="text-xs font-semibold mb-2" style={{ color: '#1E3A5F' }}>运价时效 Freight Freshness</p>
+              <p className="text-xs" style={{ color: '#495057' }}>
+                运价最后更新 {FREIGHT_UPDATED}；超过 7 天显示「运价可能已过期，请业务员确认」。
+                <br />
+                <span style={{ color: '#ADB5BD' }}>Freight rates last updated {FREIGHT_UPDATED}. Amber warning shown if older than 7 days.</span>
+              </p>
+            </div>
+
+            {/* Design note */}
+            <div className="border-t pt-3" style={{ borderColor: '#DEE2E6' }}>
+              <p className="text-xs" style={{ color: '#6C757D' }}>
+                港口在列表里但运价没有 → 不估价，直接报 FREIGHT_NOT_AVAILABLE 转人工填运价。
+                <br />
+                <span style={{ color: '#ADB5BD' }}>Port listed but no freight rate → FREIGHT_NOT_AVAILABLE, escalate to manual entry.</span>
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
