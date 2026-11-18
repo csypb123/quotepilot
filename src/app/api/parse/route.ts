@@ -273,7 +273,7 @@ function parseInquiryText(text: string) {
 
   // A5: Detect discount/credit/sample requests
   const discountRequest = /\b(?:discount|rebate|allowance)\b|让价|优惠|降价|便宜点|折让|\b(?:better|lower|best)\s+price\b|\bprice\s+(?:reduction|negotiable)\b/i.test(text);
-  const creditRequest = /\b(?:credit\s+terms?|open\s+account|O\/?A)\b|账期|赊销|月结|\bnet\s+\d+\s*days?\b|延期付款|货到付款|\bD\/?A\b/i.test(text);
+  const creditRequest = /\b(?:credit\s+terms?|open\s+account|O\/?A)\b|\b\d+\s+days?\s+credit\b|\bnet\s*\d+\s*days?\b|\bpayment\s+within\s+\d+\s*days?\b|\bdeferred\s+payment\b|\bT\/?T\s+\d+\s*days?\b|账期|赊销|月结|延期付款|货到付款|\bD\/?A\b/i.test(text);
   const sampleRequest = /\b(?:free\s+)?samples?\b|样品|免费样品/i.test(text);
 
   // Build parsed result
