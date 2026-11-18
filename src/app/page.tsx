@@ -391,7 +391,8 @@ export default function Page() {
           <h1 className="text-lg font-semibold" style={{ color: '#1E3A5F' }}>
             QuotePilot <span className="font-normal text-sm" style={{ color: '#6C757D' }}>· 询盘报价助手</span>
           </h1>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" style={{ color: '#6C757D' }}>
+          {/* Desktop status (≥640px) */}
+          <div className="hidden sm:flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" style={{ color: '#6C757D' }}>
             <span>价格表 V2026-10-A</span>
             <span style={{ color: fxSnapshot.isLive ? '#28A745' : '#FFC107' }}>
               {fxSnapshot.isLive
@@ -413,13 +414,33 @@ export default function Page() {
               <span style={{ color: '#FFC107' }}>运价可能已过期，请业务员确认</span>
             )}
           </div>
+          {/* Mobile status (<640px): single compact row */}
+          <div className="flex sm:hidden items-center gap-x-2 text-[11px] whitespace-nowrap overflow-hidden" style={{ color: '#6C757D' }}>
+            <span style={{ color: fxSnapshot.isLive ? '#28A745' : '#FFC107' }}>
+              {fxSnapshot.isLive
+                ? `汇率 USD/CNY ${fxSnapshot.rate.toFixed(4)} · 实时`
+                : `汇率 USD/CNY ${fxSnapshot.rate.toFixed(2)} · 锁定`}
+            </span>
+            <button
+              onClick={fetchFx}
+              disabled={fxLoading}
+              className="px-1 py-0 border rounded text-[11px] disabled:opacity-50"
+              style={{ borderColor: '#DEE2E6', color: '#1E3A5F' }}
+            >
+              {fxLoading ? '...' : '↻'}
+            </button>
+            <span>运价 {FREIGHT_UPDATED}</span>
+            {freightExpired && (
+              <span style={{ color: '#FFC107' }}>已过期</span>
+            )}
+          </div>
         </div>
       </header>
 
       <main className="max-w-7xl mx-auto px-4 py-6 print:p-0 print:max-w-none">
 
         {/* Value proposition */}
-        <p className="text-sm mb-4 print:hidden" style={{ color: '#6C757D' }}>
+        <p className="text-sm mb-4 print:hidden truncate" style={{ color: '#6C757D' }}>
           粘贴客户询盘，30 秒生成可复核的 CIF 报价与 PI 形式发票。
         </p>
 
@@ -429,7 +450,7 @@ export default function Page() {
           className="w-full text-left mb-4 px-3 py-1.5 border rounded text-xs flex items-center justify-between print:hidden transition-colors"
           style={{ borderColor: '#DEE2E6', backgroundColor: '#fff', color: '#6C757D', minHeight: '32px' }}
         >
-          <span>
+          <span className="truncate">
             5 个型号 · 6 个港口 · FOB/CFR/CIF · 汇率实时 · 运价 {FREIGHT_UPDATED} 更新
             <span className="hidden sm:inline" style={{ color: '#ADB5BD' }}> ｜ 5 models · 6 ports · FOB/CFR/CIF · Live FX · Freight updated {FREIGHT_UPDATED}</span>
           </span>
@@ -465,8 +486,8 @@ export default function Page() {
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             placeholder={`Dear Sales Team,\n\nWe would like to order 600 pcs of HS-2000A, CIF Hamburg.\nPlease send us your best offer.\n\nThank you,\nSarah Johnson\nAtlantic Trading Ltd.`}
-            className="w-full border rounded p-3 text-sm resize-y focus:outline-none focus:ring-1"
-            style={{ borderColor: '#DEE2E6', fontFamily: 'inherit', color: '#1a1a1a', minHeight: '160px' }}
+            className="w-full border rounded p-3 text-sm resize-y focus:outline-none focus:ring-1 min-h-[120px] sm:min-h-[160px]"
+            style={{ borderColor: '#DEE2E6', fontFamily: 'inherit', color: '#1a1a1a' }}
           />
 
           {/* Dropdowns */}
@@ -1003,6 +1024,7 @@ export default function Page() {
                 <br />
                 <span style={{ color: '#ADB5BD' }}>Port listed but no freight rate → FREIGHT_NOT_AVAILABLE, escalate to manual entry.</span>
               </p>
+              <p className="text-[10px] mt-2" style={{ color: '#ADB5BD' }}>价格表 V2026-10-A ｜ Price list V2026-10-A</p>
             </div>
           </div>
         </div>
