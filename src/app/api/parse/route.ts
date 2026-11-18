@@ -207,12 +207,13 @@ function parseInquiryText(text: string) {
   }
 
   // Determine ambiguity
+  const isFob = incoterm === 'FOB';
   const ambiguousFields: string[] = [];
   if (isMultiSku) ambiguousFields.push('sku_multi');
   else if (matchedSkus.length !== 1) ambiguousFields.push('sku');
   if (!qty) ambiguousFields.push('qty');
   if (qtyNote) ambiguousFields.push('qty');
-  if (!destPort) ambiguousFields.push('destination');
+  if (!destPort && !isFob) ambiguousFields.push('destination');
 
   const isAmbiguous = ambiguousFields.length > 0;
 
@@ -261,8 +262,8 @@ function parseInquiryText(text: string) {
     });
   }
 
-  // Destination port questions
-  if (!destPort) {
+  // Destination port questions (FOB doesn't need destination)
+  if (!destPort && !isFob) {
     questions.push({
       id: 'destination',
       label: '未识别到目的港，请确认：',

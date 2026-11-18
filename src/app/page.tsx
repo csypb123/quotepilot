@@ -204,7 +204,9 @@ export default function Page() {
 
   // ---- Core flow ----
   const runQuote = useCallback(async (parsed: ParsedData) => {
-    if (!parsed.skuCode || !parsed.destPort || !parsed.quantity) return;
+    if (!parsed.skuCode || !parsed.quantity) return;
+    const isFob = (parsed.incoterm || '').toUpperCase() === 'FOB';
+    if (!isFob && !parsed.destPort) return;
 
     setPhase('quoting');
     try {
@@ -717,7 +719,11 @@ export default function Page() {
                   <p>交期: <span style={{ color: '#1a1a1a' }}>{quoteResult.leadTimeDays} 工作日</span></p>
                 </div>
                 <div className="mt-2 text-xs" style={{ color: '#6C757D' }}>
-                  汇率 USD/CNY {fxSnapshot.rate.toFixed(4)}（来源 {fxSnapshot.source}，快照 {fxSnapshot.fetchedAt}，随报价有效期至 {quoteResult.validityUntil}）
+                  {quoteResult.quoteCurrency === 'EUR' ? (
+                    <>汇率 USD/EUR {(fxSnapshot.rates?.EUR ?? 0.92).toFixed(6)}（来源 {fxSnapshot.source}，快照 {fxSnapshot.fetchedAt}，随报价有效期至 {quoteResult.validityUntil}）</>
+                  ) : (
+                    <>汇率 USD/CNY {fxSnapshot.rate.toFixed(4)}（来源 {fxSnapshot.source}，快照 {fxSnapshot.fetchedAt}，随报价有效期至 {quoteResult.validityUntil}）</>
+                  )}
                 </div>
               </div>
 
@@ -750,7 +756,7 @@ export default function Page() {
               {/* PI Invoice */}
               <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
                 <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>5. PI 形式发票</h2>
-                <PIInvoice quoteData={quoteResult} parsedInfo={{ company: parsedData.company || undefined, incoterm: parsedData.incoterm }} fxInfo={fxSnapshot.isLive ? { rate: fxSnapshot.rate, source: fxSnapshot.source, fetchedAt: fxSnapshot.fetchedAt } : undefined} />
+                <PIInvoice quoteData={quoteResult} parsedInfo={{ company: parsedData.company || undefined, incoterm: parsedData.incoterm }} fxInfo={fxSnapshot.isLive ? { rate: fxSnapshot.rate, rates: fxSnapshot.rates, source: fxSnapshot.source, fetchedAt: fxSnapshot.fetchedAt } : undefined} quoteDate={quoteDate} />
               </div>
             </div>
           )}

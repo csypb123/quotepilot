@@ -17,9 +17,9 @@ export async function POST(request: Request) {
       fx?: { rate: number; rates?: { EUR?: number; GBP?: number }; source: string; fetchedAt: string } | null;
     };
 
-    if (!skuCode || !quantity || !destPort || !today) {
+    if (!skuCode || !quantity || !today) {
       return NextResponse.json(
-        { success: false, error: { code: 'MISSING_PARAMS', message: '缺少必要参数：skuCode, quantity, destPort, today' } },
+        { success: false, error: { code: 'MISSING_PARAMS', message: '缺少必要参数：skuCode, quantity, today' } },
         { status: 400 }
       );
     }
@@ -36,6 +36,14 @@ export async function POST(request: Request) {
       });
     }
 
+    // FOB doesn't require destPort
+    if (inco !== 'FOB' && !destPort) {
+      return NextResponse.json(
+        { success: false, error: { code: 'MISSING_PARAMS', message: 'CFR/CIF 报价需要目的港' } },
+        { status: 400 }
+      );
+    }
+
     const result = calcQuote({
       skuCode,
       quantity,
@@ -49,9 +57,7 @@ export async function POST(request: Request) {
     // A1: Reply draft unit price line follows incoterm
     const incotermPlace = inco === 'FOB' ? result.basePort : result.destPort;
     // A5: Payment terms based on credit_request
-    const paymentLine = creditRequest
-      ? 'Payment terms to be confirmed with our sales team'
-      : 'Payment Terms: T/T 30% advance, 70% before shipment';
+    const paymentLine = 'Payment: To be confirmed with our sales team';
 
     const company = body.company as string | undefined;
     const replyDraft = {

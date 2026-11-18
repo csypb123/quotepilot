@@ -40,6 +40,7 @@ interface ParsedInfo {
 
 interface FxInfo {
   rate: number;
+  rates?: { EUR?: number; GBP?: number };
   source: string;
   fetchedAt: string;
 }
@@ -48,6 +49,7 @@ interface PIInvoiceProps {
   quoteData: QuoteData;
   parsedInfo: ParsedInfo;
   fxInfo?: FxInfo;
+  quoteDate?: string;
 }
 
 function fmtAmount(amount: string, currency: string): string {
@@ -77,9 +79,9 @@ function numberToWords(num: number): string {
   return result;
 }
 
-export function PIInvoice({ quoteData, parsedInfo, fxInfo }: PIInvoiceProps) {
+export function PIInvoice({ quoteData, parsedInfo, fxInfo, quoteDate }: PIInvoiceProps) {
   const fm = useCallback((amount: string) => fmtAmount(amount, quoteData.quoteCurrency), [quoteData.quoteCurrency]);
-  const piDate = quoteData.validityUntil; // Use as reference
+  const piDate = quoteDate || quoteData.validityUntil;
   const piNo = `PI-${piDate.replace(/-/g, '')}-001`;
   const inco = (parsedInfo.incoterm || 'CIF').toUpperCase();
   // A1: Incoterms place follows the term type
@@ -219,7 +221,7 @@ h2 { font-size: 16px; margin: 16px 0 8px; border-bottom: 1px solid #ddd; padding
 
         <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs mb-6">
           <p><strong>Incoterms:</strong> {inco} 2020 - {incotermPlace}</p>
-          <p><strong>Payment:</strong> T/T 30% advance, 70% before shipment</p>
+          <p><strong>Payment:</strong> To be confirmed with our sales team</p>
           <p><strong>Delivery:</strong> {quoteData.leadTimeDays} working days after order confirmation</p>
           <p><strong>Loading Port:</strong> {quoteData.basePort}</p>
           <p><strong>Destination Port:</strong> {quoteData.destPort}</p>
@@ -232,7 +234,10 @@ h2 { font-size: 16px; margin: 16px 0 8px; border-bottom: 1px solid #ddd; padding
             <li>Price list version: {quoteData.priceVersion}</li>
             <li>This PI is a draft for confirmation. Final terms subject to mutual agreement.</li>
             <li>Insurance covered at 110% of invoice value against All Risks (0.3% rate).</li>
-            {fxInfo && (
+            {fxInfo && quoteData.quoteCurrency === 'EUR' && fxInfo.rates?.EUR && (
+              <li>Exchange rate USD/EUR {fxInfo.rates.EUR.toFixed(6)} as of {fxInfo.fetchedAt} CST (source: {fxInfo.source}). Rate locked at quotation and valid until {quoteData.validityUntil}.</li>
+            )}
+            {fxInfo && quoteData.quoteCurrency !== 'EUR' && (
               <li>Exchange rate USD/CNY {fxInfo.rate.toFixed(4)} as of {fxInfo.fetchedAt} CST (source: {fxInfo.source}). Rate locked at quotation and valid until {quoteData.validityUntil}.</li>
             )}
           </ul>
