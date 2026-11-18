@@ -416,23 +416,19 @@ export default function Page() {
           </div>
           {/* Mobile status (<640px): single compact row */}
           <div className="flex sm:hidden items-center gap-x-2 text-[11px] whitespace-nowrap overflow-hidden" style={{ color: '#6C757D' }}>
-            <span style={{ color: fxSnapshot.isLive ? '#28A745' : '#FFC107' }}>
+            <span className="truncate" style={{ color: fxSnapshot.isLive ? '#28A745' : '#FFC107' }}>
               {fxSnapshot.isLive
-                ? `汇率 USD/CNY ${fxSnapshot.rate.toFixed(4)} · 实时`
+                ? `汇率 USD/CNY ${fxSnapshot.rate.toFixed(4)} · ${fxSnapshot.source} · ${fxSnapshot.fetchedAt.split(' ')[1] || fxSnapshot.fetchedAt}`
                 : `汇率 USD/CNY ${fxSnapshot.rate.toFixed(2)} · 锁定`}
             </span>
             <button
               onClick={fetchFx}
               disabled={fxLoading}
-              className="px-1 py-0 border rounded text-[11px] disabled:opacity-50"
+              className="px-1 py-0 border rounded text-[11px] disabled:opacity-50 flex-shrink-0"
               style={{ borderColor: '#DEE2E6', color: '#1E3A5F' }}
             >
               {fxLoading ? '...' : '↻'}
             </button>
-            <span>运价 {FREIGHT_UPDATED}</span>
-            {freightExpired && (
-              <span style={{ color: '#FFC107' }}>已过期</span>
-            )}
           </div>
         </div>
       </header>
@@ -451,8 +447,8 @@ export default function Page() {
           style={{ borderColor: '#DEE2E6', backgroundColor: '#fff', color: '#6C757D', minHeight: '32px' }}
         >
           <span className="truncate">
-            5 个型号 · 6 个港口 · FOB/CFR/CIF · 汇率实时 · 运价 {FREIGHT_UPDATED} 更新
-            <span className="hidden sm:inline" style={{ color: '#ADB5BD' }}> ｜ 5 models · 6 ports · FOB/CFR/CIF · Live FX · Freight updated {FREIGHT_UPDATED}</span>
+            <span className="sm:hidden">5 个型号 · 6 个港口 · FOB/CFR/CIF · 汇率实时 · 运价 {FREIGHT_UPDATED}{freightExpired ? ' · 可能已过期' : ''}</span>
+            <span className="hidden sm:inline">5 个型号 · 6 个港口 · FOB/CFR/CIF · 汇率实时 · 运价 {FREIGHT_UPDATED} 更新<span style={{ color: '#ADB5BD' }}> ｜ 5 models · 6 ports · FOB/CFR/CIF · Live FX · Freight updated {FREIGHT_UPDATED}</span></span>
           </span>
           <span className="flex-shrink-0 ml-2" style={{ transform: drawerOpen ? 'rotate(90deg)' : 'none', transition: 'transform 200ms' }}>&#9654;</span>
         </button>
