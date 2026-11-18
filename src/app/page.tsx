@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { PIInvoice } from '@/components/pi-invoice';
 
 // ============================================================
@@ -20,6 +20,9 @@ interface ParsedData {
   language: string;
   confidence: string;
   ambiguousFields: string[];
+  discount_request?: boolean;
+  credit_request?: boolean;
+  sample_request?: boolean;
 }
 
 interface Candidate {
@@ -66,6 +69,7 @@ interface QuoteData {
   destPort: string;
   leadTimeDays: number;
   hsCode: string;
+  displayUpTo: string;
   piItems: Array<{
     no: number;
     model: string;
@@ -123,7 +127,7 @@ const SAMPLES = [
 export default function Page() {
   const [inputText, setInputText] = useState('');
   const [currency, setCurrency] = useState<Currency>('USD');
-  const [quoteDate, setQuoteDate] = useState('2026-11-15');
+  const [quoteDate, setQuoteDate] = useState('');
   const [phase, setPhase] = useState<Phase>('idle');
   const [parsedData, setParsedData] = useState<ParsedData | null>(null);
   const [quoteResult, setQuoteResult] = useState<QuoteData | null>(null);
@@ -136,6 +140,12 @@ export default function Page() {
   const [copied, setCopied] = useState(false);
   const [escalated, setEscalated] = useState(false);
   const [activeSampleId, setActiveSampleId] = useState<string | null>(null);
+
+  // A4: Default quote date = today (Asia/Shanghai)
+  useEffect(() => {
+    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
+    setQuoteDate(today);
+  }, []);
 
   // ---- Core flow ----
   const runQuote = useCallback(async (parsed: ParsedData) => {
@@ -153,6 +163,8 @@ export default function Page() {
           today: quoteDate,
           quoteCurrency: currency,
           company: parsed.company,
+          incoterm: parsed.incoterm,
+          creditRequest: parsed.credit_request || false,
         }),
       });
       const data = await res.json();
@@ -248,7 +260,7 @@ export default function Page() {
       const answer = clarifyOther[q.id] || clarifyAnswers[q.id];
       if (!answer) continue;
 
-      if (q.id === 'sku') {
+      if (q.id === 'sku' || q.id === 'sku_multi') {
         resolved.skuCode = answer;
         resolved.skuQuery = undefined;
       } else if (q.id === 'qty') {
@@ -577,6 +589,22 @@ export default function Page() {
                 </div>
               </div>
 
+              {/* A5: Discount/Credit/Sample request banner */}
+              {(parsedData.discount_request || parsedData.credit_request || parsedData.sample_request) && (
+                <div className="border rounded-lg p-3 flex items-start gap-2" style={{ borderColor: '#FFC107', backgroundColor: '#FFF3CD' }}>
+                  <span className="text-sm" style={{ color: '#856404' }}>&#9888;</span>
+                  <div className="text-sm" style={{ color: '#856404' }}>
+                    <span className="font-medium">客户提出</span>
+                    {[
+                      parsedData.discount_request && '让价',
+                      parsedData.credit_request && '账期',
+                      parsedData.sample_request && '样品',
+                    ].filter(Boolean).join('、')}
+                    <span>需求，需业务员确认。</span>
+                  </div>
+                </div>
+              )}
+
               {/* Quote detail */}
               <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
                 <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>3. 报价明细</h2>
@@ -587,11 +615,19 @@ export default function Page() {
                       <QuoteRow label={`货值 (${quoteResult.quantity} ${quoteResult.unit})`} value={fmtAmount(quoteResult.goodsValue, quoteResult.currency)} />
                       <QuoteRow label="本地费用 (Local Charges)" value={fmtAmount(quoteResult.localCharges, quoteResult.currency)} />
                       <QuoteRow label="FOB" value={fmtAmount(quoteResult.fobValue, quoteResult.currency)} bold />
-                      <QuoteRow label={`海运费 (Freight to ${quoteResult.destPort})`} value={fmtAmount(quoteResult.freightCost, quoteResult.currency)} />
-                      <QuoteRow label="CFR" value={fmtAmount(quoteResult.cfrValue, quoteResult.currency)} bold />
-                      <QuoteRow label="保险费 (0.3% x 110%)" value={fmtAmount(quoteResult.insuranceCost, quoteResult.currency)} />
-                      <QuoteRow label="CIF" value={fmtAmount(quoteResult.cifValue, quoteResult.currency)} bold highlight />
-                      <QuoteRow label="总额 (Total)" value={fmtAmount(quoteResult.totalAmount, quoteResult.quoteCurrency)} bold highlight />
+                      {quoteResult.displayUpTo !== 'FOB' && (
+                        <>
+                          <QuoteRow label={`海运费 (Freight to ${quoteResult.destPort})`} value={fmtAmount(quoteResult.freightCost, quoteResult.currency)} />
+                          <QuoteRow label="CFR" value={fmtAmount(quoteResult.cfrValue, quoteResult.currency)} bold />
+                        </>
+                      )}
+                      {quoteResult.displayUpTo === 'CIF' && (
+                        <>
+                          <QuoteRow label="保险费 (0.3% x 110%)" value={fmtAmount(quoteResult.insuranceCost, quoteResult.currency)} />
+                          <QuoteRow label="CIF" value={fmtAmount(quoteResult.cifValue, quoteResult.currency)} bold highlight />
+                        </>
+                      )}
+                      <QuoteRow label={`总额 (Total ${quoteResult.displayUpTo})`} value={fmtAmount(quoteResult.totalAmount, quoteResult.quoteCurrency)} bold highlight />
                     </tbody>
                   </table>
                 </div>
@@ -635,7 +671,7 @@ export default function Page() {
               {/* PI Invoice */}
               <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
                 <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>5. PI 形式发票</h2>
-                <PIInvoice quoteData={quoteResult} parsedInfo={{ company: parsedData.company || undefined }} />
+                <PIInvoice quoteData={quoteResult} parsedInfo={{ company: parsedData.company || undefined, incoterm: parsedData.incoterm }} />
               </div>
             </div>
           )}

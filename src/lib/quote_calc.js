@@ -223,6 +223,7 @@ export function calcQuote({
   freightMode = "LCL",
   containerType = "",
   localCharges = DEFAULT_LOCAL_CHARGES,
+  incoterm = "CIF",
 }) {
   const product = PRODUCTS[String(skuCode || "").trim().toUpperCase()];
   if (!product) throw new QuoteError("PRODUCT_NOT_FOUND", `价格表里没有 SKU：${skuCode || "(空)"}`);
@@ -258,26 +259,31 @@ export function calcQuote({
   const grossWeightKg = Math.round(cartons * product.grossWeightKg * 1000) / 1000;
 
   const dest = String(destPort || "").trim().toUpperCase();
-  if (!dest) throw new QuoteError("FREIGHT_NOT_AVAILABLE", "目的港为空，不能猜一个运价");
+  if (!dest && incoterm !== 'FOB') throw new QuoteError("FREIGHT_NOT_AVAILABLE", "目的港为空，不能猜一个运价");
   const wantedMode = String(freightMode || "LCL").toUpperCase();
   const wantedContainer = String(containerType || "").toUpperCase();
-  const candidates = FREIGHT.filter(
-    (r) =>
-      r.port === dest &&
-      r.mode === wantedMode &&
-      (!wantedContainer || r.containerType === wantedContainer) &&
-      grossWeightKg >= r.fromKg &&
-      grossWeightKg <= r.toKg
-  );
-  if (!candidates.length) {
-    throw new QuoteError(
-      "FREIGHT_NOT_AVAILABLE",
-      `未找到运价：目的港=${dest}，方式=${wantedMode}，柜型=${wantedContainer || "-"}，毛重=${grossWeightKg}kg。请人工填写运价`
+  let freight = { priceCents: 0, currency: product.currency, fromKg: 0, toKg: 0 };
+  if (dest) {
+    const candidates = FREIGHT.filter(
+      (r) =>
+        r.port === dest &&
+        r.mode === wantedMode &&
+        (!wantedContainer || r.containerType === wantedContainer) &&
+        grossWeightKg >= r.fromKg &&
+        grossWeightKg <= r.toKg
     );
-  }
-  const freight = candidates.sort((a, b) => a.toKg - a.fromKg - (b.toKg - b.fromKg))[0];
-  if (freight.currency !== product.currency) {
-    throw new QuoteError("CURRENCY_MISMATCH", `运价币种 ${freight.currency} 与产品币种 ${product.currency} 不一致`);
+    if (!candidates.length && incoterm !== 'FOB') {
+      throw new QuoteError(
+        "FREIGHT_NOT_AVAILABLE",
+        `未找到运价：目的港=${dest}，方式=${wantedMode}，柜型=${wantedContainer || "-"}，毛重=${grossWeightKg}kg。请人工填写运价`
+      );
+    }
+    if (candidates.length) {
+      freight = candidates.sort((a, b) => a.toKg - a.fromKg - (b.toKg - b.fromKg))[0];
+      if (freight.currency !== product.currency) {
+        throw new QuoteError("CURRENCY_MISMATCH", `运价币种 ${freight.currency} 与产品币种 ${product.currency} 不一致`);
+      }
+    }
   }
 
   const cfrCents = fobCents + freight.priceCents;
@@ -288,7 +294,9 @@ export function calcQuote({
   const quoteCcy = String(quoteCurrency || product.currency).toUpperCase();
   let fxPair = "";
   let fxRate = 1;
-  let totalCents = cifCents;
+  // totalAmount follows the requested incoterm
+  const baseCents = incoterm === 'FOB' ? fobCents : incoterm === 'CFR' ? cfrCents : cifCents;
+  let totalCents = baseCents;
   if (quoteCcy !== product.currency) {
     const direct = `${product.currency}/${quoteCcy}`;
     const inverse = `${quoteCcy}/${product.currency}`;
@@ -301,7 +309,7 @@ export function calcQuote({
     } else {
       throw new QuoteError("FX_RATE_NOT_FOUND", `缺少汇率 ${direct}（含反向 ${inverse}）`);
     }
-    totalCents = Math.round(cifCents * fxRate * (1 + POLICY.fxBufferRatio));
+    totalCents = Math.round(baseCents * fxRate * (1 + POLICY.fxBufferRatio));
   }
 
   const validityUntil = [product.validTo, addDays(today, POLICY.maxValidityDays)].sort()[0];
@@ -337,6 +345,7 @@ export function calcQuote({
     destPort: dest,
     leadTimeDays: product.leadTimeDays,
     hsCode: product.hsCode,
+    displayUpTo: incoterm,
     piItems: [
       {
         no: 1,

@@ -20,6 +20,7 @@ interface QuoteData {
   leadTimeDays: number;
   hsCode: string;
   basePort: string;
+  displayUpTo: string;
   piItems: Array<{
     no: number;
     model: string;
@@ -34,6 +35,7 @@ interface QuoteData {
 
 interface ParsedInfo {
   company?: string;
+  incoterm?: string;
 }
 
 interface PIInvoiceProps {
@@ -72,6 +74,10 @@ export function PIInvoice({ quoteData, parsedInfo }: PIInvoiceProps) {
   const fm = useCallback((amount: string) => fmtAmount(amount, quoteData.quoteCurrency), [quoteData.quoteCurrency]);
   const piDate = quoteData.validityUntil; // Use as reference
   const piNo = `PI-${piDate.replace(/-/g, '')}-001`;
+  const inco = (parsedInfo.incoterm || 'CIF').toUpperCase();
+  // A1: Incoterms place follows the term type
+  const incotermPlace = inco === 'FOB' ? quoteData.basePort : quoteData.destPort;
+  const totalLabel = `TOTAL (${inco} ${incotermPlace.toUpperCase()})`;
 
   const handlePrint = () => {
     window.print();
@@ -191,7 +197,7 @@ h2 { font-size: 16px; margin: 16px 0 8px; border-bottom: 1px solid #ddd; padding
           <tfoot>
             <tr style={{ backgroundColor: '#F8F9FA' }}>
               <td colSpan={5} className="border px-3 py-2 text-xs font-semibold text-right" style={{ borderColor: '#DEE2E6' }}>
-                TOTAL (CIF {quoteData.destPort})
+                {totalLabel}
               </td>
               <td className="border px-3 py-2 text-xs text-right font-mono font-semibold" style={{ borderColor: '#DEE2E6' }}>
                 {fm(quoteData.totalAmount)}
@@ -205,7 +211,7 @@ h2 { font-size: 16px; margin: 16px 0 8px; border-bottom: 1px solid #ddd; padding
         </p>
 
         <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs mb-6">
-          <p><strong>Incoterms:</strong> CIF 2020 - {quoteData.destPort}</p>
+          <p><strong>Incoterms:</strong> {inco} 2020 - {incotermPlace}</p>
           <p><strong>Payment:</strong> T/T 30% advance, 70% before shipment</p>
           <p><strong>Delivery:</strong> {quoteData.leadTimeDays} working days after order confirmation</p>
           <p><strong>Loading Port:</strong> {quoteData.basePort}</p>

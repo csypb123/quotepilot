@@ -108,6 +108,25 @@ function parseInquiryText(text: string) {
     if (companyMatch) company = companyMatch[1].trim();
   }
 
+  // ---- A3: Multi-SKU detection ----
+  const multiSkuSet = new Set<string>();
+  const multiPatterns = [
+    /HS-2000[A-C]\b/gi,
+    /HS2000[A-C]\b/gi,
+    /QP-00[1-5]\b/gi,
+    /CW-?500\b/gi,
+    /TB-?900\b/gi,
+  ];
+  for (const pat of multiPatterns) {
+    const matches = text.match(pat) || [];
+    for (const m of matches) {
+      const matched = matchSku(m);
+      if (matched.length === 1) multiSkuSet.add(matched[0].skuCode);
+    }
+  }
+  const multiSkus = Array.from(multiSkuSet);
+  const isMultiSku = multiSkus.length >= 2;
+
   // Extract SKU keyword
   let skuKeyword: string | null = null;
   let skuIsSeries = false;
@@ -185,7 +204,8 @@ function parseInquiryText(text: string) {
 
   // Determine ambiguity
   const ambiguousFields: string[] = [];
-  if (matchedSkus.length !== 1) ambiguousFields.push('sku');
+  if (isMultiSku) ambiguousFields.push('sku_multi');
+  else if (matchedSkus.length !== 1) ambiguousFields.push('sku');
   if (!qty) ambiguousFields.push('qty');
   if (qtyNote) ambiguousFields.push('qty');
   if (!destPort) ambiguousFields.push('destination');
@@ -195,8 +215,14 @@ function parseInquiryText(text: string) {
   // Build clarification questions — 缺什么问什么
   const questions: Array<{ id: string; label: string; options: string[] }> = [];
 
-  // SKU questions
-  if (!skuKeyword) {
+  // A3: Multi-SKU question takes priority
+  if (isMultiSku) {
+    questions.push({
+      id: 'sku_multi',
+      label: '检测到多个型号，本工具一次只报一个，请选择要报价的型号：',
+      options: multiSkus,
+    });
+  } else if (!skuKeyword) {
     questions.push({
       id: 'sku',
       label: '请提供您要的产品型号或名称：',
@@ -240,9 +266,14 @@ function parseInquiryText(text: string) {
     });
   }
 
+  // A5: Detect discount/credit/sample requests
+  const discountRequest = /\b(?:discount|rebate|allowance)\b|让价|优惠|降价|便宜点|折让|\b(?:better|lower|best)\s+price\b|\bprice\s+(?:reduction|negotiable)\b/i.test(text);
+  const creditRequest = /\b(?:credit\s+terms?|open\s+account|O\/?A)\b|账期|赊销|月结|\bnet\s+\d+\s*days?\b|延期付款|货到付款|\bD\/?A\b/i.test(text);
+  const sampleRequest = /\b(?:free\s+)?samples?\b|样品|免费样品/i.test(text);
+
   // Build parsed result
   const parsed = {
-    skuCode: matchedSkus.length === 1 ? matchedSkus[0].skuCode : null,
+    skuCode: isMultiSku ? null : (matchedSkus.length === 1 ? matchedSkus[0].skuCode : null),
     skuQuery: skuKeyword,
     quantity: qty,
     qtyNote,
@@ -252,6 +283,9 @@ function parseInquiryText(text: string) {
     language: detectLanguage(text),
     confidence: ambiguousFields.length === 0 ? 'high' : ambiguousFields.length <= 1 ? 'medium' : 'low',
     ambiguousFields,
+    discount_request: discountRequest,
+    credit_request: creditRequest,
+    sample_request: sampleRequest,
   };
 
   return {

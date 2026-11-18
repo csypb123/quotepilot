@@ -1,15 +1,19 @@
 import { NextResponse } from 'next/server';
 import { calcQuote, QuoteError } from '@/lib/quote_calc';
 
+const SUPPORTED_INCOTERMS = ['FOB', 'CFR', 'CIF'];
+
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { skuCode, quantity, destPort, today, quoteCurrency } = body as {
+    const { skuCode, quantity, destPort, today, quoteCurrency, incoterm, creditRequest } = body as {
       skuCode?: string;
       quantity?: number;
       destPort?: string;
       today?: string;
       quoteCurrency?: string;
+      incoterm?: string;
+      creditRequest?: boolean;
     };
 
     if (!skuCode || !quantity || !destPort || !today) {
@@ -19,28 +23,47 @@ export async function POST(request: Request) {
       );
     }
 
+    // A2: Validate incoterm
+    const inco = String(incoterm || 'CIF').toUpperCase();
+    if (!SUPPORTED_INCOTERMS.includes(inco)) {
+      return NextResponse.json({
+        success: false,
+        error: {
+          code: 'UNSUPPORTED_INCOTERM',
+          message: `本工具只支持 FOB、CFR、CIF 三种贸易术语，${inco} 等门到门条款请转人工确认`,
+        },
+      });
+    }
+
     const result = calcQuote({
       skuCode,
       quantity,
       destPort,
       today,
       quoteCurrency: quoteCurrency || '',
+      incoterm: inco,
     });
 
-    // Generate reply draft
+    // A1: Reply draft unit price line follows incoterm
+    const incotermPlace = inco === 'FOB' ? result.basePort : result.destPort;
+    // A5: Payment terms based on credit_request
+    const paymentLine = creditRequest
+      ? 'Payment terms to be confirmed with our sales team'
+      : 'Payment Terms: T/T 30% advance, 70% before shipment';
+
     const company = body.company as string | undefined;
     const replyDraft = {
-      subject: `Re: Quotation for ${result.nameEn} - ${result.destPort}`,
+      subject: `Re: Quotation for ${result.nameEn} - ${inco} ${incotermPlace}`,
       body:
         `Dear ${company ? 'Sir/Madam at ' + company : 'Sir/Madam'},\n\n` +
         `Thank you for your inquiry. We are pleased to offer the following quotation:\n\n` +
         `Product: ${result.nameEn}\n` +
         `Quantity: ${result.quantity} ${result.unit}\n` +
-        `Unit Price: ${result.currency} ${result.unitPrice} (CIF ${result.destPort})\n` +
+        `Unit Price: ${result.currency} ${result.unitPrice} (${inco} ${incotermPlace})\n` +
         `Total Amount: ${result.currency} ${result.totalAmount}\n\n` +
         `Packing: ${result.totalCartons} cartons, Gross Weight: ${result.totalGrossWeightKg} kg\n` +
         `Validity: ${result.validityUntil}\n` +
-        `Payment Terms: T/T 30% advance, 70% before shipment\n` +
+        paymentLine + `\n` +
         `Delivery: ${result.leadTimeDays} working days after order confirmation\n` +
         `Loading Port: ${result.basePort}\n\n` +
         `Please note this quotation is valid until ${result.validityUntil}. ` +
