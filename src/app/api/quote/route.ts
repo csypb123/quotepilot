@@ -59,6 +59,23 @@ export async function POST(request: Request) {
     // A5: Payment terms based on credit_request
     const paymentLine = 'Payment: To be confirmed with our sales team';
 
+    // 统一金额标签：商品明细用商品币种，最终总额用最终报价币种；CIF 不标在阶梯单价后
+    const unitSingular = result.unit === 'pcs' ? 'pc' : result.unit.replace(/s$/, '');
+    const priceLines = [
+      `Goods unit price: ${result.currency} ${result.unitPrice} per ${unitSingular}`,
+      `Goods value: ${result.currency} ${result.goodsValue}`,
+      `Local charges: ${result.currency} ${result.localCharges}`,
+      `FOB ${result.basePort} subtotal: ${result.currency} ${result.fobValue}`,
+    ];
+    if (inco !== 'FOB') {
+      priceLines.push(`Freight to ${result.destPort}: ${result.currency} ${result.freightCost}`);
+      priceLines.push(`CFR ${result.destPort} subtotal: ${result.currency} ${result.cfrValue}`);
+    }
+    if (inco === 'CIF') {
+      priceLines.push(`Insurance (0.3% x 110%): ${result.currency} ${result.insuranceCost}`);
+    }
+    priceLines.push(`${inco} ${incotermPlace} total: ${result.quoteCurrency} ${result.totalAmount}`);
+
     const company = body.company as string | undefined;
     const replyDraft = {
       subject: `Re: Quotation for ${result.nameEn} - ${inco} ${incotermPlace}`,
@@ -67,8 +84,7 @@ export async function POST(request: Request) {
         `Thank you for your inquiry. We are pleased to offer the following quotation:\n\n` +
         `Product: ${result.nameEn}\n` +
         `Quantity: ${result.quantity} ${result.unit}\n` +
-        `Unit Price: ${result.currency} ${result.unitPrice} (${inco} ${incotermPlace})\n` +
-        `Total Amount: ${result.currency} ${result.totalAmount}\n\n` +
+        priceLines.join('\n') + '\n\n' +
         `Packing: ${result.totalCartons} cartons, Gross Weight: ${result.totalGrossWeightKg} kg\n` +
         `Validity: ${result.validityUntil}\n` +
         paymentLine + `\n` +

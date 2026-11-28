@@ -121,6 +121,28 @@ const LOCKED_FX: FxSnapshot = {
 // Freight update date (max of FREIGHT.updatedOn, manually maintained)
 const FREIGHT_UPDATED = '2026-11-10';
 
+// 固定演示快照：三个预置样例统一用 2026-11-15 + USD（评审可复现）
+const DEMO_SNAPSHOT = { date: '2026-11-15', currency: 'USD' } as const;
+
+function unitSingular(unit: string): string {
+  return unit === 'pcs' ? 'pc' : unit.replace(/s$/, '');
+}
+
+// 错误码 → 下一步建议
+const ERROR_SUGGESTIONS: Record<string, string> = {
+  PRICE_TABLE_EXPIRED: '价格表已过期：请在价格有效期内的报价日期重试，或联系业务员更新价格表。Price table expired: retry with a date within validity, or ask sales to update the price list.',
+  FREIGHT_NOT_AVAILABLE: '运价缺失：请人工填写运价后重试。Freight rate missing: enter the rate manually and retry.',
+  UNSUPPORTED_INCOTERM: '本工具仅支持 FOB / CFR / CIF，请改用支持术语或转人工确认。Only FOB/CFR/CIF are supported; switch terms or escalate.',
+  MOQ_NOT_MET: '数量低于 MOQ：是否加价接单需业务员确认。Quantity below MOQ: sales decision required.',
+  PRODUCT_NOT_FOUND: '型号不在价格表中：请核对型号或转人工。Model not in price list: verify or escalate.',
+  FX_RATE_NOT_FOUND: '缺少对应汇率：请更换报价币种或转人工。FX rate missing: switch quote currency or escalate.',
+  CURRENCY_MISMATCH: '运价与产品币种不一致：请转人工确认。Currency mismatch: escalate.',
+  INVALID_QUANTITY: '数量必须为正整数。Quantity must be a positive integer.',
+  TIER_NOT_FOUND: '数量未命中价格阶梯：请核对数量。No price tier matched: verify quantity.',
+  BAD_INPUT: '参数格式有误：请检查输入后重试。Bad input: check and retry.',
+  NETWORK_ERROR: '网络请求失败：请重试。Network error: please retry.',
+};
+
 // All 5 SKUs for clarification and info drawer
 const ALL_SKUS = [
   { skuCode: 'QP-001', model: 'HS-2000A', nameCn: '不锈钢合页', nameEn: 'Stainless Steel Hinge HS-2000A', series: 'HS-2000 系列' },
@@ -223,10 +245,13 @@ export default function Page() {
   const freightExpired = freightAge > 7;
 
   // ---- Core flow ----
-  const runQuote = useCallback(async (parsed: ParsedData) => {
+  const runQuote = useCallback(async (parsed: ParsedData, fixed?: { date: string; currency: string }) => {
     if (!parsed.skuCode || !parsed.quantity) return;
     const isFob = (parsed.incoterm || '').toUpperCase() === 'FOB';
     if (!isFob && !parsed.destPort) return;
+
+    const useDate = fixed?.date || quoteDate;
+    const useCurrency = fixed?.currency || currency;
 
     setPhase('quoting');
     try {
@@ -237,8 +262,8 @@ export default function Page() {
           skuCode: parsed.skuCode,
           quantity: parsed.quantity,
           destPort: parsed.destPort,
-          today: quoteDate,
-          quoteCurrency: currency,
+          today: useDate,
+          quoteCurrency: useCurrency,
           company: parsed.company,
           incoterm: parsed.incoterm,
           creditRequest: parsed.credit_request || false,
@@ -299,7 +324,9 @@ export default function Page() {
         setQuestions(data.questions || []);
         setPhase('clarify');
       } else {
-        await runQuote(data.parsed);
+        // 预置样例使用固定演示快照（2026-11-15 + USD），自由输入使用用户选择的报价日
+        const fixed = sampleId ? { date: DEMO_SNAPSHOT.date, currency: DEMO_SNAPSHOT.currency } : undefined;
+        await runQuote(data.parsed, fixed);
       }
     } catch {
       setErrorInfo({ code: 'NETWORK_ERROR', message: '网络请求失败' });
@@ -313,6 +340,9 @@ export default function Page() {
     if (!sample) return;
     setInputText(sample.text);
     setActiveSampleId(sampleId);
+    // 预置样例同步界面控件到固定演示快照（2026-11-15 + USD）
+    setQuoteDate(DEMO_SNAPSHOT.date);
+    setCurrency(DEMO_SNAPSHOT.currency);
     handleParse(sample.text, sampleId);
   }, [handleParse]);
 
@@ -352,8 +382,10 @@ export default function Page() {
     }
 
     setParsedData(resolved);
-    runQuote(resolved);
-  }, [parsedData, questions, clarifyAnswers, clarifyOther, runQuote]);
+    // 示例 1 经人工澄清后仍使用固定演示快照
+    const fixed = activeSampleId ? { date: DEMO_SNAPSHOT.date, currency: DEMO_SNAPSHOT.currency } : undefined;
+    runQuote(resolved, fixed);
+  }, [parsedData, questions, clarifyAnswers, clarifyOther, runQuote, activeSampleId]);
 
   // ---- Copy reply ----
   const handleCopyReply = useCallback(() => {
@@ -583,6 +615,11 @@ export default function Page() {
           {/* Clarify state */}
           {phase === 'clarify' && parsedData && (
             <div className="space-y-4">
+              {activeSampleId && (
+                <div className="inline-flex items-center px-2 py-1 rounded text-xs" style={{ backgroundColor: '#E8F0FE', color: '#1E3A5F', border: '1px solid #B6D4FE' }}>
+                  固定评审演示数据 · 2026-11-15 ｜ Fixed demo snapshot
+                </div>
+              )}
               {/* Parsed result card */}
               <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
                 <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>2. 抽取结果</h2>
@@ -748,6 +785,11 @@ export default function Page() {
           {/* Success state */}
           {phase === 'success' && parsedData && quoteResult && (
             <div className="space-y-4">
+              {activeSampleId && (
+                <div className="inline-flex items-center px-2 py-1 rounded text-xs" style={{ backgroundColor: '#E8F0FE', color: '#1E3A5F', border: '1px solid #B6D4FE' }}>
+                  固定评审演示数据 · 2026-11-15 ｜ Fixed demo snapshot
+                </div>
+              )}
               {/* Parsed result */}
               <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
                 <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>2. 抽取结果</h2>
@@ -783,23 +825,31 @@ export default function Page() {
                 <div className="overflow-x-auto -mx-1">
                   <table className="w-full text-sm min-w-[320px]">
                     <tbody>
-                      <QuoteRow label={`单价 (Unit Price)`} value={fmtAmount(quoteResult.unitPrice, quoteResult.currency)} />
-                      <QuoteRow label={`货值 (${quoteResult.quantity} ${quoteResult.unit})`} value={fmtAmount(quoteResult.goodsValue, quoteResult.currency)} />
-                      <QuoteRow label="本地费用 (Local Charges)" value={fmtAmount(quoteResult.localCharges, quoteResult.currency)} />
-                      <QuoteRow label="FOB" value={fmtAmount(quoteResult.fobValue, quoteResult.currency)} bold />
+                      <QuoteRow
+                        label="商品单价 Goods unit price"
+                        value={`${quoteResult.currency} ${quoteResult.unitPrice} per ${unitSingular(quoteResult.unit)}`}
+                      />
+                      <QuoteRow
+                        label={`商品货值 Goods value (${quoteResult.quantity} ${quoteResult.unit})`}
+                        value={fmtAmount(quoteResult.goodsValue, quoteResult.currency)}
+                      />
+                      <QuoteRow label="本地费用 Local charges" value={fmtAmount(quoteResult.localCharges, quoteResult.currency)} />
+                      <QuoteRow label={`FOB ${quoteResult.basePort} 小计 subtotal`} value={fmtAmount(quoteResult.fobValue, quoteResult.currency)} bold />
                       {quoteResult.displayUpTo !== 'FOB' && (
                         <>
-                          <QuoteRow label={`海运费 (Freight to ${quoteResult.destPort})`} value={fmtAmount(quoteResult.freightCost, quoteResult.currency)} />
-                          <QuoteRow label="CFR" value={fmtAmount(quoteResult.cfrValue, quoteResult.currency)} bold />
+                          <QuoteRow label={`海运费 Freight to ${quoteResult.destPort}`} value={fmtAmount(quoteResult.freightCost, quoteResult.currency)} />
+                          <QuoteRow label={`CFR ${quoteResult.destPort} 小计 subtotal`} value={fmtAmount(quoteResult.cfrValue, quoteResult.currency)} bold />
                         </>
                       )}
                       {quoteResult.displayUpTo === 'CIF' && (
-                        <>
-                          <QuoteRow label="保险费 (0.3% x 110%)" value={fmtAmount(quoteResult.insuranceCost, quoteResult.currency)} />
-                          <QuoteRow label="CIF" value={fmtAmount(quoteResult.cifValue, quoteResult.currency)} bold highlight />
-                        </>
+                        <QuoteRow label="保险费 Insurance (0.3% × 110%)" value={fmtAmount(quoteResult.insuranceCost, quoteResult.currency)} />
                       )}
-                      <QuoteRow label={`总额 (Total ${quoteResult.displayUpTo})`} value={fmtAmount(quoteResult.totalAmount, quoteResult.quoteCurrency)} bold highlight />
+                      <QuoteRow
+                        label={`总额 ${quoteResult.displayUpTo} ${quoteResult.displayUpTo === 'FOB' ? quoteResult.basePort : quoteResult.destPort} total`}
+                        value={fmtAmount(quoteResult.totalAmount, quoteResult.quoteCurrency)}
+                        bold
+                        highlight
+                      />
                     </tbody>
                   </table>
                 </div>
@@ -857,6 +907,11 @@ export default function Page() {
           {/* Error state */}
           {phase === 'error' && errorInfo && (
             <div className="space-y-4">
+              {activeSampleId && (
+                <div className="inline-flex items-center px-2 py-1 rounded text-xs" style={{ backgroundColor: '#E8F0FE', color: '#1E3A5F', border: '1px solid #B6D4FE' }}>
+                  固定评审演示数据 · 2026-11-15 ｜ Fixed demo snapshot
+                </div>
+              )}
               {parsedData && (
                 <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
                   <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>2. 抽取结果</h2>
@@ -880,6 +935,12 @@ export default function Page() {
                     <span className="font-medium" style={{ color: '#6C757D' }}>Message: </span>
                     <span style={{ color: '#495057' }}>{errorInfo.message}</span>
                   </p>
+                  {ERROR_SUGGESTIONS[errorInfo.code] && (
+                    <p>
+                      <span className="font-medium" style={{ color: '#6C757D' }}>下一步建议 Next step: </span>
+                      <span style={{ color: '#495057' }}>{ERROR_SUGGESTIONS[errorInfo.code]}</span>
+                    </p>
+                  )}
                 </div>
 
                 <div className="mt-4 flex gap-3">

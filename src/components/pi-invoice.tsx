@@ -9,6 +9,12 @@ interface QuoteData {
   unit: string;
   quantity: number;
   unitPrice: string;
+  goodsValue: string;
+  localCharges: string;
+  fobValue: string;
+  freightCost: string;
+  cfrValue: string;
+  insuranceCost: string;
   totalAmount: string;
   currency: string;
   quoteCurrency: string;
@@ -86,7 +92,10 @@ export function PIInvoice({ quoteData, parsedInfo, fxInfo, quoteDate }: PIInvoic
   const inco = (parsedInfo.incoterm || 'CIF').toUpperCase();
   // A1: Incoterms place follows the term type
   const incotermPlace = inco === 'FOB' ? quoteData.basePort : quoteData.destPort;
-  const totalLabel = `TOTAL (${inco} ${incotermPlace.toUpperCase()})`;
+  // 统一金额标签：最终金额按已确认的贸易条款单列，例如 CIF HAMBURG TOTAL
+  const totalLabel = `${inco} ${incotermPlace.toUpperCase()} TOTAL`;
+  // 商品单价统一标签：Goods unit price: USD 2.20 per pc
+  const unitSingular = (u: string) => (u === 'pcs' ? 'pc' : u.replace(/s$/, ''));
 
   const handlePrint = () => {
     window.print();
@@ -183,8 +192,8 @@ h2 { font-size: 16px; margin: 16px 0 8px; border-bottom: 1px solid #ddd; padding
               <th className="border px-3 py-2 text-left text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>Description</th>
               <th className="border px-3 py-2 text-left text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>HS Code</th>
               <th className="border px-3 py-2 text-right text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>Qty</th>
-              <th className="border px-3 py-2 text-right text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>Unit Price</th>
-              <th className="border px-3 py-2 text-right text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>Amount</th>
+              <th className="border px-3 py-2 text-right text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>Goods Unit Price</th>
+              <th className="border px-3 py-2 text-right text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>Goods Value</th>
             </tr>
           </thead>
           <tbody>
@@ -198,7 +207,9 @@ h2 { font-size: 16px; margin: 16px 0 8px; border-bottom: 1px solid #ddd; padding
                 </td>
                 <td className="border px-3 py-2 text-xs" style={{ borderColor: '#DEE2E6' }}>{item.hsCode}</td>
                 <td className="border px-3 py-2 text-xs text-right" style={{ borderColor: '#DEE2E6' }}>{item.qty} {item.unit}</td>
-                <td className="border px-3 py-2 text-xs text-right font-mono" style={{ borderColor: '#DEE2E6' }}>{fmtAmount(item.unitPrice, quoteData.currency)}</td>
+                <td className="border px-3 py-2 text-xs text-right font-mono" style={{ borderColor: '#DEE2E6' }}>
+                  {fmtAmount(item.unitPrice, quoteData.currency)} per {unitSingular(item.unit)}
+                </td>
                 <td className="border px-3 py-2 text-xs text-right font-mono" style={{ borderColor: '#DEE2E6' }}>{fmtAmount(item.amount, quoteData.currency)}</td>
               </tr>
             ))}
@@ -214,6 +225,22 @@ h2 { font-size: 16px; margin: 16px 0 8px; border-bottom: 1px solid #ddd; padding
             </tr>
           </tfoot>
         </table>
+
+        <div className="text-xs mb-2 space-y-0.5">
+          <p>Goods unit price: {fmtAmount(quoteData.unitPrice, quoteData.currency)} per {unitSingular(quoteData.unit)}</p>
+          <p>Goods value: {fmtAmount(quoteData.goodsValue, quoteData.currency)}</p>
+          <p>Local charges: {fmtAmount(quoteData.localCharges, quoteData.currency)}</p>
+          <p>FOB {quoteData.basePort} subtotal: {fmtAmount(quoteData.fobValue, quoteData.currency)}</p>
+          {quoteData.displayUpTo !== 'FOB' && (
+            <>
+              <p>Freight to {quoteData.destPort}: {fmtAmount(quoteData.freightCost, quoteData.currency)}</p>
+              <p>CFR {quoteData.destPort} subtotal: {fmtAmount(quoteData.cfrValue, quoteData.currency)}</p>
+            </>
+          )}
+          {quoteData.displayUpTo === 'CIF' && (
+            <p>Insurance (0.3% x 110%): {fmtAmount(quoteData.insuranceCost, quoteData.currency)}</p>
+          )}
+        </div>
 
         <p className="total-words text-xs mb-4">
           SAY US DOLLARS: {numberToWords(totalNum)} ONLY.
