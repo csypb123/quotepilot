@@ -340,9 +340,8 @@ export default function Page() {
     if (!sample) return;
     setInputText(sample.text);
     setActiveSampleId(sampleId);
-    // 预置样例同步界面控件到固定演示快照（2026-11-15 + USD）
-    setQuoteDate(DEMO_SNAPSHOT.date);
-    setCurrency(DEMO_SNAPSHOT.currency);
+    // 样例使用固定演示快照（2026-11-15 + USD）仅在计算时生效，
+    // 不修改用户表单中已选的报价日期和币种
     handleParse(sample.text, sampleId);
   }, [handleParse]);
 
