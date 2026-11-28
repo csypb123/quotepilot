@@ -55,6 +55,7 @@ logs/
 
 # 视频文件
 *.mp4
+!public/demo.mp4
 *.avi
 *.mov
 *.wmv
