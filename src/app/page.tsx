@@ -482,7 +482,11 @@ export default function Page() {
             <span className="sm:hidden">5 个型号 · 6 个港口 · FOB/CFR/CIF · 汇率实时 · 运价 {FREIGHT_UPDATED}{freightExpired ? ' · 可能已过期' : ''}</span>
             <span className="hidden sm:inline">5 个型号 · 6 个港口 · FOB/CFR/CIF · 汇率实时 · 运价 {FREIGHT_UPDATED} 更新<span style={{ color: '#ADB5BD' }}> ｜ 5 models · 6 ports · FOB/CFR/CIF · Live FX · Freight updated {FREIGHT_UPDATED}</span></span>
           </span>
-          <span className="flex-shrink-0 ml-2" style={{ transform: drawerOpen ? 'rotate(90deg)' : 'none', transition: 'transform 200ms' }}>&#9654;</span>
+          <span className="flex-shrink-0 ml-2 flex items-center gap-1">
+            <span className="sm:hidden" style={{ color: '#1E3A5F' }}>点击查看详情</span>
+            <span className="hidden sm:inline" style={{ color: '#1E3A5F' }}>点击可查看详情<span style={{ color: '#ADB5BD' }}> · Click for details</span></span>
+            <span style={{ transform: drawerOpen ? 'rotate(90deg)' : 'none', transition: 'transform 200ms' }}>&#9654;</span>
+          </span>
         </button>
 
         {/* Sample buttons */}
@@ -963,23 +967,20 @@ export default function Page() {
           )}
         </div>
 
-        {/* Video placeholder (bottom of page) */}
+        {/* Demo video (bottom of page) */}
         <div className="mb-6 print:hidden">
-          <h2 className="text-sm font-semibold mb-2" style={{ color: '#1E3A5F' }}>90 秒演示</h2>
+          <h2 className="text-sm font-semibold mb-2" style={{ color: '#1E3A5F' }}>90 秒演示 · Demo</h2>
           <div className="flex justify-center">
-            <div
-              className="w-full rounded flex items-center justify-center border"
-              style={{ maxWidth: '560px', maxHeight: '315px', aspectRatio: '16/9', backgroundColor: '#E9ECEF', borderColor: '#DEE2E6' }}
+            <video
+              controls
+              playsInline
+              preload="metadata"
+              className="w-full rounded border"
+              style={{ maxWidth: '560px', maxHeight: '315px', aspectRatio: '16/9', backgroundColor: '#000', borderColor: '#DEE2E6' }}
             >
-              <div className="text-center">
-                <div className="text-3xl mb-2" style={{ color: '#ADB5BD' }}>&#9654;</div>
-                <p className="text-xs" style={{ color: '#6C757D' }}>视频占位 · 待替换</p>
-              </div>
-            </div>
+              <source src="/demo.mp4" type="video/mp4" />
+            </video>
           </div>
-          <p className="text-xs mt-1 text-center" style={{ color: '#6C757D' }}>
-            如果视频或页面打不开，请扫二维码看离线演示
-          </p>
         </div>
       </main>
 
