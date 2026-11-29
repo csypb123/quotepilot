@@ -56,6 +56,7 @@ interface PIInvoiceProps {
   parsedInfo: ParsedInfo;
   fxInfo?: FxInfo;
   quoteDate?: string;
+  isSample?: boolean;
 }
 
 function fmtAmount(amount: string, currency: string): string {
@@ -85,9 +86,11 @@ function numberToWords(num: number): string {
   return result;
 }
 
-export function PIInvoice({ quoteData, parsedInfo, fxInfo, quoteDate }: PIInvoiceProps) {
+export function PIInvoice({ quoteData, parsedInfo, fxInfo, quoteDate, isSample }: PIInvoiceProps) {
   const fm = useCallback((amount: string) => fmtAmount(amount, quoteData.quoteCurrency), [quoteData.quoteCurrency]);
-  const piDate = quoteDate || quoteData.validityUntil;
+  // PI 日期用报价日期，且不得晚于有效期
+  const requestedDate = quoteDate || quoteData.validityUntil;
+  const piDate = requestedDate > quoteData.validityUntil ? quoteData.validityUntil : requestedDate;
   const piNo = `PI-${piDate.replace(/-/g, '')}-001`;
   const inco = (parsedInfo.incoterm || 'CIF').toUpperCase();
   // A1: Incoterms place follows the term type
@@ -158,6 +161,11 @@ h2 { font-size: 16px; margin: 16px 0 8px; border-bottom: 1px solid #ddd; padding
       </div>
 
       <div id="pi-invoice-content" className="pi-content bg-white border rounded p-6 text-sm" style={{ borderColor: '#DEE2E6' }}>
+        {isSample && (
+          <div className="inline-flex items-center px-2 py-1 rounded text-xs mb-3" style={{ backgroundColor: '#FFF3CD', color: '#856404', border: '1px solid #FFC107' }}>
+            评审样例 · 仅供演示 Review Sample · For Demo Only — Not For Sending
+          </div>
+        )}
         <div className="flex justify-between items-start mb-4">
           <div>
             <h1 className="text-lg font-semibold" style={{ color: '#1E3A5F' }}>PROFORMA INVOICE</h1>
@@ -185,46 +193,48 @@ h2 { font-size: 16px; margin: 16px 0 8px; border-bottom: 1px solid #ddd; padding
           </div>
         </div>
 
-        <table className="w-full mb-4">
-          <thead>
-            <tr style={{ backgroundColor: '#F8F9FA' }}>
-              <th className="border px-3 py-2 text-left text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>No.</th>
-              <th className="border px-3 py-2 text-left text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>Description</th>
-              <th className="border px-3 py-2 text-left text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>HS Code</th>
-              <th className="border px-3 py-2 text-right text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>Qty</th>
-              <th className="border px-3 py-2 text-right text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>Goods Unit Price</th>
-              <th className="border px-3 py-2 text-right text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>Goods Value</th>
-            </tr>
-          </thead>
-          <tbody>
-            {quoteData.piItems.map((item) => (
-              <tr key={item.no}>
-                <td className="border px-3 py-2 text-xs" style={{ borderColor: '#DEE2E6' }}>{item.no}</td>
-                <td className="border px-3 py-2 text-xs" style={{ borderColor: '#DEE2E6' }}>
-                  {item.description}
-                  <br />
-                  <span style={{ color: '#6C757D' }}>Model: {item.model}</span>
-                </td>
-                <td className="border px-3 py-2 text-xs" style={{ borderColor: '#DEE2E6' }}>{item.hsCode}</td>
-                <td className="border px-3 py-2 text-xs text-right" style={{ borderColor: '#DEE2E6' }}>{item.qty} {item.unit}</td>
-                <td className="border px-3 py-2 text-xs text-right font-mono" style={{ borderColor: '#DEE2E6' }}>
-                  {fmtAmount(item.unitPrice, quoteData.currency)} per {unitSingular(item.unit)}
-                </td>
-                <td className="border px-3 py-2 text-xs text-right font-mono" style={{ borderColor: '#DEE2E6' }}>{fmtAmount(item.amount, quoteData.currency)}</td>
+        <div className="overflow-x-auto mb-4">
+          <table className="w-full min-w-[560px]">
+            <thead>
+              <tr style={{ backgroundColor: '#F8F9FA' }}>
+                <th className="border px-3 py-2 text-left text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>No.</th>
+                <th className="border px-3 py-2 text-left text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>Description</th>
+                <th className="border px-3 py-2 text-left text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>HS Code</th>
+                <th className="border px-3 py-2 text-right text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>Qty</th>
+                <th className="border px-3 py-2 text-right text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>Goods Unit Price</th>
+                <th className="border px-3 py-2 text-right text-xs font-semibold" style={{ borderColor: '#DEE2E6' }}>Goods Value</th>
               </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr style={{ backgroundColor: '#F8F9FA' }}>
-              <td colSpan={5} className="border px-3 py-2 text-xs font-semibold text-right" style={{ borderColor: '#DEE2E6' }}>
-                {totalLabel}
-              </td>
-              <td className="border px-3 py-2 text-xs text-right font-mono font-semibold" style={{ borderColor: '#DEE2E6' }}>
-                {fm(quoteData.totalAmount)}
-              </td>
-            </tr>
-          </tfoot>
-        </table>
+            </thead>
+            <tbody>
+              {quoteData.piItems.map((item) => (
+                <tr key={item.no}>
+                  <td className="border px-3 py-2 text-xs" style={{ borderColor: '#DEE2E6' }}>{item.no}</td>
+                  <td className="border px-3 py-2 text-xs" style={{ borderColor: '#DEE2E6' }}>
+                    {item.description}
+                    <br />
+                    <span style={{ color: '#6C757D' }}>Model: {item.model}</span>
+                  </td>
+                  <td className="border px-3 py-2 text-xs" style={{ borderColor: '#DEE2E6' }}>{item.hsCode}</td>
+                  <td className="border px-3 py-2 text-xs text-right" style={{ borderColor: '#DEE2E6' }}>{item.qty} {item.unit}</td>
+                  <td className="border px-3 py-2 text-xs text-right font-mono" style={{ borderColor: '#DEE2E6' }}>
+                    {fmtAmount(item.unitPrice, quoteData.currency)} per {unitSingular(item.unit)}
+                  </td>
+                  <td className="border px-3 py-2 text-xs text-right font-mono" style={{ borderColor: '#DEE2E6' }}>{fmtAmount(item.amount, quoteData.currency)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr style={{ backgroundColor: '#F8F9FA' }}>
+                <td colSpan={5} className="border px-3 py-2 text-xs font-semibold text-right" style={{ borderColor: '#DEE2E6' }}>
+                  {totalLabel}
+                </td>
+                <td className="border px-3 py-2 text-xs text-right font-mono font-semibold" style={{ borderColor: '#DEE2E6' }}>
+                  {fm(quoteData.totalAmount)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
 
         <div className="text-xs mb-2 space-y-0.5">
           <p>Goods unit price: {fmtAmount(quoteData.unitPrice, quoteData.currency)} per {unitSingular(quoteData.unit)}</p>
@@ -261,6 +271,9 @@ h2 { font-size: 16px; margin: 16px 0 8px; border-bottom: 1px solid #ddd; padding
             <li>Price list version: {quoteData.priceVersion}</li>
             <li>This PI is a draft for confirmation. Final terms subject to mutual agreement.</li>
             <li>Insurance covered at 110% of invoice value against All Risks (0.3% rate).</li>
+            {!fxInfo && (
+              <li>本单未换汇 No FX conversion — quote currency equals goods currency ({quoteData.currency}).</li>
+            )}
             {fxInfo && quoteData.quoteCurrency === 'EUR' && fxInfo.rates?.EUR && (
               <li>Exchange rate USD/EUR {fxInfo.rates.EUR.toFixed(6)} as of {fxInfo.fetchedAt} CST (source: {fxInfo.source}). Rate locked at quotation and valid until {quoteData.validityUntil}.</li>
             )}

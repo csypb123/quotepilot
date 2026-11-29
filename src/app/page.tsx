@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect } from 'react';
 import { PIInvoice } from '@/components/pi-invoice';
+import { PRODUCTS } from '@/lib/quote_calc';
 
 // ============================================================
 // Types
@@ -20,6 +21,8 @@ interface ParsedData {
   language: string;
   confidence: string;
   ambiguousFields: string[];
+  skuQtyPairs?: Array<{ skuCode: string; model: string; qtys: number[] }>;
+  qtyOptions?: number[];
   discount_request?: boolean;
   credit_request?: boolean;
   sample_request?: boolean;
@@ -63,6 +66,7 @@ interface QuoteData {
   fxSnapshotAt: string;
   totalAmount: string;
   validityUntil: string;
+  quoteDate: string;
   priceVersion: string;
   incotermBase: string;
   basePort: string;
@@ -100,6 +104,12 @@ function fmtAmount(amount: string, currency: string): string {
   return `${currency} ${amount}`;
 }
 
+// 空字段统一显示「待确认」
+function displayVal(v: string | number | null | undefined): string {
+  if (v === null || v === undefined || v === '') return '待确认';
+  return String(v);
+}
+
 // ============================================================
 // FX Snapshot (locked fixture as initial, live rate fetched on load)
 // ============================================================
@@ -131,7 +141,7 @@ function unitSingular(unit: string): string {
 // 错误码 → 下一步建议
 const ERROR_SUGGESTIONS: Record<string, string> = {
   PRICE_TABLE_EXPIRED: '价格表已过期：请在价格有效期内的报价日期重试，或联系业务员更新价格表。Price table expired: retry with a date within validity, or ask sales to update the price list.',
-  FREIGHT_NOT_AVAILABLE: '运价缺失：请人工填写运价后重试。Freight rate missing: enter the rate manually and retry.',
+  FREIGHT_NOT_AVAILABLE: '运价缺失：Santos 等港口暂无运价覆盖，请复制核价信息转交业务员人工填价后重试。Freight rate missing: copy the price-request summary and hand it to sales for a manual rate.',
   UNSUPPORTED_INCOTERM: '本工具仅支持 FOB / CFR / CIF，请改用支持术语或转人工确认。Only FOB/CFR/CIF are supported; switch terms or escalate.',
   MOQ_NOT_MET: '数量低于 MOQ：是否加价接单需业务员确认。Quantity below MOQ: sales decision required.',
   PRODUCT_NOT_FOUND: '型号不在价格表中：请核对型号或转人工。Model not in price list: verify or escalate.',
@@ -200,6 +210,7 @@ export default function Page() {
   const [clarifyOther, setClarifyOther] = useState<Record<string, string>>({});
   const [errorInfo, setErrorInfo] = useState<ErrorInfo | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedPriceReq, setCopiedPriceReq] = useState(false);
   const [escalated, setEscalated] = useState(false);
   const [activeSampleId, setActiveSampleId] = useState<string | null>(null);
   const [fxSnapshot, setFxSnapshot] = useState<FxSnapshot>(LOCKED_FX);
@@ -245,7 +256,11 @@ export default function Page() {
   const freightExpired = freightAge > 7;
 
   // ---- Core flow ----
-  const runQuote = useCallback(async (parsed: ParsedData, fixed?: { date: string; currency: string }) => {
+  const runQuote = useCallback(async (
+    parsed: ParsedData,
+    fixed?: { date: string; currency: string },
+    isSample?: boolean
+  ) => {
     if (!parsed.skuCode || !parsed.quantity) return;
     const isFob = (parsed.incoterm || '').toUpperCase() === 'FOB';
     if (!isFob && !parsed.destPort) return;
@@ -267,6 +282,7 @@ export default function Page() {
           company: parsed.company,
           incoterm: parsed.incoterm,
           creditRequest: parsed.credit_request || false,
+          isSample: isSample || false,
           fx: fxSnapshot.isLive
             ? { rate: fxSnapshot.rate, rates: fxSnapshot.rates, source: fxSnapshot.source, fetchedAt: fxSnapshot.fetchedAt }
             : null,
@@ -326,7 +342,7 @@ export default function Page() {
       } else {
         // 预置样例使用固定演示快照（2026-11-15 + USD），自由输入使用用户选择的报价日
         const fixed = sampleId ? { date: DEMO_SNAPSHOT.date, currency: DEMO_SNAPSHOT.currency } : undefined;
-        await runQuote(data.parsed, fixed);
+        await runQuote(data.parsed, fixed, !!sampleId);
       }
     } catch {
       setErrorInfo({ code: 'NETWORK_ERROR', message: '网络请求失败' });
@@ -372,6 +388,10 @@ export default function Page() {
       if (q.id === 'sku' || q.id === 'sku_multi') {
         resolved.skuCode = answer;
         resolved.skuQuery = undefined;
+      } else if (q.id === 'qty_choice') {
+        // 多数量方案：用户明确选择本次计算的数量
+        resolved.quantity = parseInt(answer, 10);
+        resolved.qtyNote = undefined;
       } else if (q.id === 'qty') {
         resolved.quantity = parseInt(answer, 10);
         resolved.qtyNote = undefined;
@@ -380,10 +400,19 @@ export default function Page() {
       }
     }
 
+    // 型号↔数量配对：所选型号使用其自身检测到的数量，不把 A 的数量配给 B
+    if (resolved.skuCode && resolved.skuQtyPairs) {
+      const pair = resolved.skuQtyPairs.find((p) => p.skuCode === resolved.skuCode);
+      if (pair && pair.qtys.length > 0) {
+        resolved.quantity = pair.qtys[0];
+        resolved.qtyNote = undefined;
+      }
+    }
+
     setParsedData(resolved);
     // 示例 1 经人工澄清后仍使用固定演示快照
     const fixed = activeSampleId ? { date: DEMO_SNAPSHOT.date, currency: DEMO_SNAPSHOT.currency } : undefined;
-    runQuote(resolved, fixed);
+    runQuote(resolved, fixed, !!activeSampleId);
   }, [parsedData, questions, clarifyAnswers, clarifyOther, runQuote, activeSampleId]);
 
   // ---- Copy reply ----
@@ -395,6 +424,31 @@ export default function Page() {
       setTimeout(() => setCopied(false), 2000);
     });
   }, [replyDraft]);
+
+  // ---- Copy price-request summary (freight not available → hand off to sales) ----
+  const handleCopyPriceRequest = useCallback(() => {
+    if (!parsedData || !parsedData.skuCode || !parsedData.quantity) return;
+    const productMap = PRODUCTS as Record<string, { model: string; unit: string; cartonQty: number; grossWeightKg: number }>;
+    const product = productMap[parsedData.skuCode];
+    if (!product) return;
+    const cartons = Math.ceil(parsedData.quantity / product.cartonQty);
+    const gwKg = (cartons * product.grossWeightKg).toFixed(3);
+    const lines = [
+      `【待人工核价 · 手动交接】`,
+      `型号 Model: ${parsedData.skuCode} ${product.model}`,
+      `件数 Quantity: ${parsedData.quantity} ${product.unit}`,
+      `箱数 Cartons: ${cartons}`,
+      `毛重 Gross Weight: ${gwKg} kg`,
+      `目的港 Destination Port: ${parsedData.destPort || '待确认'}`,
+      `运输方式 Transport: Sea freight`,
+      `贸易条款 Trade Term: ${parsedData.incoterm || 'CIF'}`,
+      `缺价原因 Reason: 运价表中无该目的港/毛重段运价（FREIGHT_NOT_AVAILABLE）`,
+    ];
+    navigator.clipboard.writeText(lines.join('\n')).then(() => {
+      setCopiedPriceReq(true);
+      setTimeout(() => setCopiedPriceReq(false), 2000);
+    });
+  }, [parsedData]);
 
   // ---- Reset ----
   const handleReset = useCallback(() => {
@@ -420,8 +474,9 @@ export default function Page() {
       <header className="border-b px-4 py-3 print:hidden" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
           <h1 className="text-lg font-semibold" style={{ color: '#1E3A5F' }}>
-            QuotePilot <span className="font-normal text-sm" style={{ color: '#6C757D' }}>· 询盘报价助手</span>
+            QuotePilot <span className="font-normal text-sm" style={{ color: '#6C757D' }}>· 询盘速算</span>
           </h1>
+          <p className="text-xs sm:hidden" style={{ color: '#6C757D' }}>跨境询盘报价助手</p>
           {/* Desktop status (≥640px) */}
           <div className="hidden sm:flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" style={{ color: '#6C757D' }}>
             <span>价格表 V2026-10-A</span>
@@ -467,8 +522,8 @@ export default function Page() {
       <main className="max-w-7xl mx-auto px-4 py-6 print:p-0 print:max-w-none">
 
         {/* Value proposition */}
-        <p className="text-sm mb-4 print:hidden truncate" style={{ color: '#6C757D' }}>
-          粘贴客户询盘，30 秒生成可复核的 CIF 报价与 PI 形式发票。
+        <p className="text-sm mb-4 print:hidden" style={{ color: '#6C757D' }}>
+          跨境询盘报价助手 — 粘贴客户询盘，30 秒生成可复核的 CIF 报价与 PI 形式发票。Cross-border inquiry quotation assistant.
         </p>
 
         {/* Scope info bar */}
@@ -511,9 +566,10 @@ export default function Page() {
 
         {/* Input area */}
         <div className="border rounded-lg p-5 mb-6 print:hidden" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
-          <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>1. 粘贴客户询盘</h2>
+          <label htmlFor="inquiry-input" className="text-base font-semibold mb-3 block" style={{ color: '#1E3A5F' }}>1. 粘贴客户询盘</label>
 
           <textarea
+            id="inquiry-input"
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             placeholder={`Dear Sales Team,\n\nWe would like to order 600 pcs of HS-2000A, CIF Hamburg.\nPlease send us your best offer.\n\nThank you,\nSarah Johnson\nAtlantic Trading Ltd.`}
@@ -524,8 +580,9 @@ export default function Page() {
           {/* Dropdowns */}
           <div className="grid grid-cols-2 gap-3 mt-4 mb-4">
             <div>
-              <label className="block text-xs mb-1" style={{ color: '#6C757D' }}>报价币种</label>
+              <label htmlFor="quote-currency" className="block text-xs mb-1" style={{ color: '#6C757D' }}>报价币种</label>
               <select
+                id="quote-currency"
                 value={currency}
                 onChange={(e) => setCurrency(e.target.value as Currency)}
                 className="w-full border rounded px-3 py-2 text-sm focus:outline-none focus:ring-1"
@@ -536,8 +593,9 @@ export default function Page() {
               </select>
             </div>
             <div>
-              <label className="block text-xs mb-1" style={{ color: '#6C757D' }}>报价日期</label>
+              <label htmlFor="quote-date" className="block text-xs mb-1" style={{ color: '#6C757D' }}>报价日期</label>
               <input
+                id="quote-date"
                 type="date"
                 value={quoteDate}
                 onChange={(e) => setQuoteDate(e.target.value)}
@@ -620,18 +678,30 @@ export default function Page() {
             <div className="space-y-4">
               {activeSampleId && (
                 <div className="inline-flex items-center px-2 py-1 rounded text-xs" style={{ backgroundColor: '#E8F0FE', color: '#1E3A5F', border: '1px solid #B6D4FE' }}>
-                  固定评审演示数据 · 2026-11-15 ｜ Fixed demo snapshot
+                  评审样例 · 仅供演示 ｜ 固定演示数据 2026-11-15 | Review sample · fixed demo snapshot
                 </div>
               )}
               {/* Parsed result card */}
               <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
                 <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>2. 抽取结果</h2>
                 <div className="grid grid-cols-2 gap-2 text-sm">
-                  <FieldRow label="型号" value={parsedData.skuQuery || parsedData.skuCode || '-'} warn={parsedData.ambiguousFields.includes('sku')} />
-                  <FieldRow label="数量" value={parsedData.qtyNote ? `约 ${parsedData.quantity}` : String(parsedData.quantity)} warn={parsedData.ambiguousFields.includes('qty')} />
-                  <FieldRow label="目的港" value={parsedData.destPort || '-'} warn={parsedData.ambiguousFields.includes('destination')} />
-                  <FieldRow label="贸易术语" value={parsedData.incoterm} />
-                  <FieldRow label="客户公司" value={parsedData.company || '-'} />
+                  <FieldRow label="型号" value={displayVal(parsedData.skuQuery || parsedData.skuCode)} warn={parsedData.ambiguousFields.includes('sku')} />
+                  <FieldRow
+                    label="数量"
+                    value={
+                      parsedData.qtyOptions
+                        ? `${parsedData.qtyOptions.join(' / ')} pcs（多方案待确认）`
+                        : parsedData.skuQtyPairs && parsedData.skuQtyPairs.length > 1
+                          ? parsedData.skuQtyPairs.map((p) => `${p.model}×${p.qtys.length ? p.qtys.join('/') : '?'}`).join('，')
+                          : parsedData.qtyNote && parsedData.quantity
+                            ? `约 ${parsedData.quantity}`
+                            : displayVal(parsedData.quantity)
+                    }
+                    warn={parsedData.ambiguousFields.includes('qty') || parsedData.ambiguousFields.includes('qty_multi')}
+                  />
+                  <FieldRow label="目的港" value={displayVal(parsedData.destPort)} warn={parsedData.ambiguousFields.includes('destination')} />
+                  <FieldRow label="贸易术语" value={parsedData.incoterm === 'UNKNOWN' ? '待确认' : parsedData.incoterm} />
+                  <FieldRow label="客户公司" value={displayVal(parsedData.company)} />
                   <FieldRow label="语言" value={parsedData.language === 'en' ? 'English' : parsedData.language} />
                   <FieldRow label="置信度" value={parsedData.confidence === 'high' ? '高' : parsedData.confidence === 'medium' ? '中' : '低'} warn={parsedData.confidence === 'low'} />
                 </div>
@@ -663,10 +733,11 @@ export default function Page() {
 
                     {questions.map((q) => (
                       <div key={q.id} className="mb-4">
-                        <p className="text-sm font-medium mb-2" style={{ color: '#495057' }}>{q.label}</p>
+                        <label htmlFor={`clarify-${q.id}`} className="text-sm font-medium mb-2 block" style={{ color: '#495057' }}>{q.label}</label>
                         {q.options.length === 0 ? (
                           /* Free text input for questions without options */
                           <input
+                            id={`clarify-${q.id}`}
                             type="text"
                             placeholder="请输入..."
                             value={clarifyOther[q.id] || ''}
@@ -711,6 +782,7 @@ export default function Page() {
                               其他（自己填）
                             </label>
                             <input
+                              id={`clarify-other-${q.id}`}
                               type="text"
                               placeholder="请输入..."
                               value={clarifyOther[q.id] || ''}
@@ -754,6 +826,7 @@ export default function Page() {
                               其他（自己填）
                             </label>
                             <input
+                              id={`clarify-other-${q.id}`}
                               type="text"
                               placeholder="请输入..."
                               value={clarifyOther[q.id] || ''}
@@ -790,7 +863,7 @@ export default function Page() {
             <div className="space-y-4">
               {activeSampleId && (
                 <div className="inline-flex items-center px-2 py-1 rounded text-xs" style={{ backgroundColor: '#E8F0FE', color: '#1E3A5F', border: '1px solid #B6D4FE' }}>
-                  固定评审演示数据 · 2026-11-15 ｜ Fixed demo snapshot
+                  评审样例 · 仅供演示 ｜ 固定演示数据 2026-11-15 | Review sample · fixed demo snapshot
                 </div>
               )}
               {/* Parsed result */}
@@ -858,14 +931,17 @@ export default function Page() {
                 </div>
 
                 <div className="mt-4 pt-3 border-t grid grid-cols-2 gap-2 text-xs" style={{ borderColor: '#DEE2E6', color: '#6C757D' }}>
+                  <p>报价日期: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.quoteDate}</span></p>
+                  <p>有效期: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.validityUntil}</span></p>
                   <p>箱数: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.totalCartons} cartons</span></p>
                   <p>毛重: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.totalGrossWeightKg} kg</span></p>
-                  <p>有效期: <span className="font-mono" style={{ color: '#1a1a1a' }}>{quoteResult.validityUntil}</span></p>
                   <p>价格表版本: <span style={{ color: '#1a1a1a' }}>{quoteResult.priceVersion}</span></p>
                   <p>交期: <span style={{ color: '#1a1a1a' }}>{quoteResult.leadTimeDays} 工作日</span></p>
                 </div>
                 <div className="mt-2 text-xs" style={{ color: '#6C757D' }}>
-                  {quoteResult.quoteCurrency === 'EUR' ? (
+                  {!quoteResult.fxPair ? (
+                    <>本单未换汇（报价币种与商品币种一致：{quoteResult.quoteCurrency}）。No FX conversion — quote currency equals goods currency.</>
+                  ) : quoteResult.quoteCurrency === 'EUR' ? (
                     <>汇率 USD/EUR {(fxSnapshot.rates?.EUR ?? 0.92).toFixed(6)}（来源 {fxSnapshot.source}，快照 {fxSnapshot.fetchedAt}，随报价有效期至 {quoteResult.validityUntil}）</>
                   ) : (
                     <>汇率 USD/CNY {fxSnapshot.rate.toFixed(4)}（来源 {fxSnapshot.source}，快照 {fxSnapshot.fetchedAt}，随报价有效期至 {quoteResult.validityUntil}）</>
@@ -902,7 +978,17 @@ export default function Page() {
               {/* PI Invoice */}
               <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
                 <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>5. PI 形式发票</h2>
-                <PIInvoice quoteData={quoteResult} parsedInfo={{ company: parsedData.company || undefined, incoterm: parsedData.incoterm }} fxInfo={fxSnapshot.isLive ? { rate: fxSnapshot.rate, rates: fxSnapshot.rates, source: fxSnapshot.source, fetchedAt: fxSnapshot.fetchedAt } : undefined} quoteDate={quoteDate} />
+                <PIInvoice
+                  quoteData={quoteResult}
+                  parsedInfo={{ company: parsedData.company || undefined, incoterm: parsedData.incoterm }}
+                  fxInfo={
+                    quoteResult.fxPair && fxSnapshot.isLive
+                      ? { rate: fxSnapshot.rate, rates: fxSnapshot.rates, source: fxSnapshot.source, fetchedAt: fxSnapshot.fetchedAt }
+                      : undefined
+                  }
+                  quoteDate={quoteResult.quoteDate}
+                  isSample={!!activeSampleId}
+                />
               </div>
             </div>
           )}
@@ -912,17 +998,17 @@ export default function Page() {
             <div className="space-y-4">
               {activeSampleId && (
                 <div className="inline-flex items-center px-2 py-1 rounded text-xs" style={{ backgroundColor: '#E8F0FE', color: '#1E3A5F', border: '1px solid #B6D4FE' }}>
-                  固定评审演示数据 · 2026-11-15 ｜ Fixed demo snapshot
+                  评审样例 · 仅供演示 ｜ 固定演示数据 2026-11-15 | Review sample · fixed demo snapshot
                 </div>
               )}
               {parsedData && (
                 <div className="border rounded-lg p-5" style={{ borderColor: '#DEE2E6', backgroundColor: '#fff' }}>
                   <h2 className="text-base font-semibold mb-3" style={{ color: '#1E3A5F' }}>2. 抽取结果</h2>
                   <div className="grid grid-cols-2 gap-2 text-sm">
-                    <FieldRow label="型号" value={parsedData.skuCode || parsedData.skuQuery || '-'} />
-                    <FieldRow label="数量" value={String(parsedData.quantity)} />
-                    <FieldRow label="目的港" value={parsedData.destPort || '-'} />
-                    <FieldRow label="贸易术语" value={parsedData.incoterm} />
+                    <FieldRow label="型号" value={displayVal(parsedData.skuCode || parsedData.skuQuery)} />
+                    <FieldRow label="数量" value={displayVal(parsedData.quantity)} />
+                    <FieldRow label="目的港" value={displayVal(parsedData.destPort)} />
+                    <FieldRow label="贸易术语" value={parsedData.incoterm === 'UNKNOWN' ? '待确认' : parsedData.incoterm} />
                   </div>
                 </div>
               )}
@@ -944,6 +1030,25 @@ export default function Page() {
                       <span style={{ color: '#495057' }}>{ERROR_SUGGESTIONS[errorInfo.code]}</span>
                     </p>
                   )}
+
+                  {/* 缺运价：待人工核价 + 复制核价摘要 */}
+                  {errorInfo.code === 'FREIGHT_NOT_AVAILABLE' && parsedData?.skuCode && parsedData?.quantity && (
+                    <div className="mt-3 border rounded p-3" style={{ borderColor: '#FFC107', backgroundColor: '#FFFDF0' }}>
+                      <p className="text-sm font-medium mb-2" style={{ color: '#856404' }}>
+                        待人工核价 — 该目的港暂无运价覆盖，金额、回信与 PI 已关闭，待业务员填入运价后重算。
+                      </p>
+                      <button
+                        onClick={handleCopyPriceRequest}
+                        className="px-3 py-1.5 text-xs font-medium border rounded transition-colors"
+                        style={{ borderColor: '#856404', color: copiedPriceReq ? '#28A745' : '#856404' }}
+                      >
+                        {copiedPriceReq ? '已复制核价信息 ✓' : '复制核价信息'}
+                      </button>
+                      <p className="text-[10px] mt-2" style={{ color: '#ADB5BD' }}>
+                        摘要包含型号 / 件数 / 箱数 / 毛重 / 目的港 / 运输方式 / 贸易条款 / 缺价原因，可直接粘贴给业务员。
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-4 flex gap-3">
@@ -957,7 +1062,7 @@ export default function Page() {
                     </button>
                   ) : (
                     <p className="text-sm py-2" style={{ color: '#28A745' }}>
-                      已标记为需人工处理，业务员将收到通知。
+                      已标记为需人工处理，请将上述核价信息手动转交业务员。
                     </p>
                   )}
                 </div>

@@ -6,7 +6,7 @@ const SUPPORTED_INCOTERMS = ['FOB', 'CFR', 'CIF'];
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { skuCode, quantity, destPort, today, quoteCurrency, incoterm, creditRequest, fx } = body as {
+    const { skuCode, quantity, destPort, today, quoteCurrency, incoterm, creditRequest, fx, isSample } = body as {
       skuCode?: string;
       quantity?: number;
       destPort?: string;
@@ -15,6 +15,7 @@ export async function POST(request: Request) {
       incoterm?: string;
       creditRequest?: boolean;
       fx?: { rate: number; rates?: { EUR?: number; GBP?: number }; source: string; fetchedAt: string } | null;
+      isSample?: boolean;
     };
 
     if (!skuCode || !quantity || !today) {
@@ -77,6 +78,10 @@ export async function POST(request: Request) {
     priceLines.push(`${inco} ${incotermPlace} total: ${result.quoteCurrency} ${result.totalAmount}`);
 
     const company = body.company as string | undefined;
+    // Review-sample annotation (goes into the displayed draft, print and HTML download keep their own marks)
+    const sampleNote = isSample
+      ? '\n\n【评审样例 · 仅供演示】Review sample for demo only — not for sending.'
+      : '';
     const replyDraft = {
       subject: `Re: Quotation for ${result.nameEn} - ${inco} ${incotermPlace}`,
       body:
@@ -93,10 +98,15 @@ export async function POST(request: Request) {
         `Please note this quotation is valid until ${result.validityUntil}. ` +
         `Prices are subject to change after validity period.\n\n` +
         `We look forward to receiving your order.\n\n` +
-        `Best regards,\nSales Team`,
+        `Best regards,\nSales Team` + sampleNote,
     };
 
-    return NextResponse.json({ success: true, data: result, replyDraft });
+    // 报价结果保存本次实际使用的报价日期（回信/明细/PI/打印/下载统一取值）
+    return NextResponse.json({
+      success: true,
+      data: { ...result, quoteDate: today },
+      replyDraft,
+    });
   } catch (e) {
     if (e instanceof QuoteError) {
       return NextResponse.json({

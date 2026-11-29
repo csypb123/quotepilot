@@ -17,6 +17,74 @@ function detectLanguage(text: string): string {
   return 'en';
 }
 
+// ---- English spelled-out numbers → integer ("five hundred and one" → 501) ----
+const NUM_WORDS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19,
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+  hundred: 100, thousand: 1000, million: 1000000,
+};
+
+function wordsToNumber(words: string[]): number | null {
+  let total = 0;
+  let current = 0;
+  let touched = false;
+  for (const raw of words) {
+    const key = raw.toLowerCase().replace(/[^a-z]/g, '');
+    if (!key || key === 'and') continue;
+    const val = NUM_WORDS[key];
+    if (val === undefined) return null;
+    touched = true;
+    if (val === 100) {
+      current = (current || 1) * 100;
+    } else if (val >= 1000) {
+      total += (current || 1) * val;
+      current = 0;
+    } else {
+      current += val;
+    }
+  }
+  const result = total + current;
+  return touched && Number.isFinite(result) && result > 0 ? result : null;
+}
+
+const NUM_WORD_ALT = Object.keys(NUM_WORDS).join('|');
+// Digit + unit mentions (global, keeps match position for pairing)
+const DIGIT_QTY_RE = /(\d[\d,]*)\s*(?:pcs|pieces|units|sets)\b|(\d[\d,]*)\s*件/gi;
+// Spelled-out number + unit mentions
+const WORD_QTY_RE = new RegExp(
+  `\\b((?:${NUM_WORD_ALT}|and)(?:\\s+(?:${NUM_WORD_ALT}|and))+)\\s+(?:pieces|pcs|units|sets)\\b`,
+  'gi'
+);
+
+interface QtyMatch {
+  qty: number;
+  index: number;
+  end: number;
+}
+
+// Find all quantity mentions (digits or spelled-out words) with positions
+function findQuantityMatches(text: string): QtyMatch[] {
+  const results: QtyMatch[] = [];
+  let m: RegExpExecArray | null;
+  DIGIT_QTY_RE.lastIndex = 0;
+  while ((m = DIGIT_QTY_RE.exec(text)) !== null) {
+    const numStr = m[1] || m[2];
+    if (!numStr) continue;
+    const n = parseInt(numStr.replace(/,/g, ''), 10);
+    if (Number.isFinite(n) && n > 0) {
+      results.push({ qty: n, index: m.index, end: m.index + m[0].length });
+    }
+  }
+  WORD_QTY_RE.lastIndex = 0;
+  while ((m = WORD_QTY_RE.exec(text)) !== null) {
+    const n = wordsToNumber((m[1] || '').trim().split(/\s+/));
+    if (n) results.push({ qty: n, index: m.index, end: m.index + m[0].length });
+  }
+  return results.sort((a, b) => a.index - b.index);
+}
+
 // ---- Rule-based inquiry parser ----
 function parseInquiryText(text: string) {
   if (!text || text.trim().length === 0) {
@@ -35,21 +103,10 @@ function parseInquiryText(text: string) {
     }
   }
 
-  // Extract quantity - prioritize numbers followed by quantity words
+  // Extract quantity mentions (digits or spelled-out English words) with positions
+  const qtyMatches = findQuantityMatches(text);
   let qty: number | null = null;
   let qtyNote: string | null = null;
-  // First try: number followed by pcs/pieces/units/sets
-  const qtyWithUnit = text.match(/(\d[\d,]*)\s*(?:pcs|pieces|units|sets)\b|(\d[\d,]*)\s*件/i);
-  if (qtyWithUnit) {
-    const numStr = qtyWithUnit[1] || qtyWithUnit[2];
-    qty = parseInt(numStr.replace(/,/g, ''), 10);
-  } else {
-    // Fallback: standalone number not part of a product code
-    const qtyStandalone = text.match(/(?:order|need|require|want|approximately|about|around)\s+(\d[\d,]*)/i);
-    if (qtyStandalone) {
-      qty = parseInt(qtyStandalone[1].replace(/,/g, ''), 10);
-    }
-  }
   if (/\b(?:about|approximately|around|approx\.?)\b/i.test(text) || /大概|左右|约/.test(text)) {
     qtyNote = '约数';
   }
@@ -112,8 +169,8 @@ function parseInquiryText(text: string) {
     if (companyMatch) company = companyMatch[1].trim();
   }
 
-  // ---- A3: Multi-SKU detection ----
-  const multiSkuSet = new Set<string>();
+  // ---- A3: Multi-SKU detection with SKU↔quantity pairing ----
+  // Collect every SKU mention with its position
   const multiPatterns = [
     /HS-2000[A-C]\b/gi,
     /HS2000[A-C]\b/gi,
@@ -121,15 +178,66 @@ function parseInquiryText(text: string) {
     /CW-?500\b/gi,
     /TB-?900\b/gi,
   ];
+  interface SkuMatch { skuCode: string; model: string; index: number; end: number }
+  const skuMatches: SkuMatch[] = [];
   for (const pat of multiPatterns) {
-    const matches = text.match(pat) || [];
-    for (const m of matches) {
-      const matched = matchSku(m);
-      if (matched.length === 1) multiSkuSet.add(matched[0].skuCode);
+    pat.lastIndex = 0;
+    let sm: RegExpExecArray | null;
+    while ((sm = pat.exec(text)) !== null) {
+      const matched = matchSku(sm[0]);
+      if (matched.length === 1) {
+        skuMatches.push({
+          skuCode: matched[0].skuCode,
+          model: matched[0].model,
+          index: sm.index,
+          end: sm.index + sm[0].length,
+        });
+      }
     }
   }
-  const multiSkus = Array.from(multiSkuSet);
+  skuMatches.sort((a, b) => a.index - b.index);
+
+  // Assign each quantity mention to its nearest SKU mention (keeps model↔quantity correspondence)
+  const qtyBySku = new Map<string, number[]>();
+  if (skuMatches.length > 0) {
+    for (const q of qtyMatches) {
+      let best: SkuMatch | null = null;
+      let bestDist = Infinity;
+      for (const s of skuMatches) {
+        const dist = s.index >= q.index ? s.index - q.end : q.index - s.end;
+        if (dist >= 0 && dist < bestDist) {
+          bestDist = dist;
+          best = s;
+        }
+      }
+      if (best) {
+        const arr = qtyBySku.get(best.skuCode) || [];
+        arr.push(q.qty);
+        qtyBySku.set(best.skuCode, arr);
+      }
+    }
+  }
+
+  const qtysForSku = (code: string): number[] =>
+    Array.from(new Set(qtyBySku.get(code) || []));
+
+  // Per-SKU detected quantities (order of appearance)
+  const skuQtyPairs: Array<{ skuCode: string; model: string; qtys: number[] }> =
+    skuMatches.map((s) => ({ skuCode: s.skuCode, model: s.model, qtys: qtysForSku(s.skuCode) }));
+
+  const multiSkus = Array.from(new Set(skuMatches.map((s) => s.skuCode)));
   const isMultiSku = multiSkus.length >= 2;
+
+  // Same SKU with multiple quantity options → require user to pick one for this calculation
+  const qtyOptions: number[] | null =
+    skuMatches.length >= 1 && !isMultiSku && qtysForSku(skuMatches[0].skuCode).length >= 2
+      ? qtysForSku(skuMatches[0].skuCode)
+      : null;
+
+  // Main quantity: null when ambiguous (multi options / multi SKU), else first detected mention
+  if (qtyMatches.length > 0 && !isMultiSku && !qtyOptions) {
+    qty = qtyMatches[0].qty;
+  }
 
   // Extract SKU keyword
   let skuKeyword: string | null = null;
@@ -209,10 +317,19 @@ function parseInquiryText(text: string) {
   // Determine ambiguity
   const isFob = incoterm === 'FOB';
   const ambiguousFields: string[] = [];
-  if (isMultiSku) ambiguousFields.push('sku_multi');
-  else if (matchedSkus.length !== 1) ambiguousFields.push('sku');
-  if (!qty) ambiguousFields.push('qty');
-  if (qtyNote) ambiguousFields.push('qty');
+  if (isMultiSku) {
+    ambiguousFields.push('sku_multi');
+    if (skuQtyPairs.some((p) => p.qtys.length === 0)) ambiguousFields.push('qty');
+  } else if (matchedSkus.length !== 1) {
+    ambiguousFields.push('sku');
+    if (!qty) ambiguousFields.push('qty');
+    if (qtyNote) ambiguousFields.push('qty');
+  } else if (qtyOptions) {
+    ambiguousFields.push('qty_multi');
+  } else {
+    if (!qty) ambiguousFields.push('qty');
+    if (qtyNote) ambiguousFields.push('qty');
+  }
   if (!destPort && !isFob) ambiguousFields.push('destination');
 
   const isAmbiguous = ambiguousFields.length > 0;
@@ -220,44 +337,59 @@ function parseInquiryText(text: string) {
   // Build clarification questions — 缺什么问什么
   const questions: Array<{ id: string; label: string; options: string[] }> = [];
 
-  // A3: Multi-SKU question takes priority
+  // A3: Multi-SKU question takes priority (shows detected model×quantity pairs)
   if (isMultiSku) {
+    const pairDesc = skuQtyPairs
+      .map((p) => `${p.skuCode} ${p.model}${p.qtys.length ? ` × ${p.qtys.join('/')} pcs` : ''}`)
+      .join(' ｜ ');
     questions.push({
       id: 'sku_multi',
-      label: '检测到多个型号，本工具一次只报一个，请选择要报价的型号：',
+      label: `检测到 ${multiSkus.length} 个商品组合（${pairDesc}）。本工具一次只计算一项，请选择本次要报价的型号；其余项可分别计算：`,
       options: multiSkus,
     });
   } else if (!skuKeyword) {
     questions.push({
       id: 'sku',
-      label: '请提供您要的产品型号或名称：',
+      label: '未识别到产品型号。请确认要报价的型号或名称（候选来自产品库）：',
       options: [],
     });
   } else if (matchedSkus.length === 0) {
     questions.push({
       id: 'sku',
-      label: '价格表未找到该型号，请确认或转人工：',
+      label: `价格表中未找到「${skuKeyword}」。请核对型号，或从下方候选列表选择：`,
       options: [],
     });
   } else if (matchedSkus.length > 1) {
     questions.push({
       id: 'sku',
-      label: '客户提到的型号对应多个产品，请确认具体型号：',
+      label: `型号「${skuKeyword}」对应 ${matchedSkus.length} 个产品，请确认具体型号：`,
       options: matchedSkus.map((s) => s.skuCode),
     });
   }
 
   // Quantity questions
-  if (!qty) {
+  if (qtyOptions) {
+    questions.push({
+      id: 'qty_choice',
+      label: `检测到同一型号的多个数量方案（${qtyOptions.join(' / ')} pcs）。请选择本次计算的数量；其余方案可稍后分别计算：`,
+      options: qtyOptions.map(String),
+    });
+  } else if (isMultiSku && skuQtyPairs.some((p) => p.qtys.length === 0)) {
     questions.push({
       id: 'qty',
-      label: '请确认精确数量（影响价格档位）：',
+      label: '未识别到数量，请确认所选型号的精确数量（影响价格档位）：',
       options: [],
     });
-  } else if (qtyNote) {
+  } else if (!qty && !isMultiSku) {
     questions.push({
       id: 'qty',
-      label: '数量为约数，请确认精确数量（影响价格档位）：',
+      label: '未识别到数量。请确认精确数量（影响价格档位）：',
+      options: [],
+    });
+  } else if (qty && qtyNote && !isMultiSku) {
+    questions.push({
+      id: 'qty',
+      label: `数量识别为约数「约 ${qty} pcs」，请确认精确数量（影响价格档位）：`,
       options: [String(qty), String(Math.max(1, qty - 50)), String(Math.max(1, qty - 100))],
     });
   }
@@ -266,7 +398,7 @@ function parseInquiryText(text: string) {
   if (!destPort && !isFob) {
     questions.push({
       id: 'destination',
-      label: '未识别到目的港，请确认：',
+      label: '未识别到目的港，请确认本次报价的目的港：',
       options: ['HAMBURG', 'ROTTERDAM', 'LOSANGELES'],
     });
   }
@@ -288,6 +420,9 @@ function parseInquiryText(text: string) {
     language: detectLanguage(text),
     confidence: ambiguousFields.length === 0 ? 'high' : ambiguousFields.length <= 1 ? 'medium' : 'low',
     ambiguousFields,
+    // Detected model↔quantity pairs and multi-quantity options for user confirmation
+    skuQtyPairs: skuQtyPairs.length > 0 ? skuQtyPairs : undefined,
+    qtyOptions: qtyOptions || undefined,
     discount_request: discountRequest,
     credit_request: creditRequest,
     sample_request: sampleRequest,
