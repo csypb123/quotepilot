@@ -1082,7 +1082,7 @@ export default function Page() {
               className="w-full rounded border"
               style={{ maxWidth: '560px', maxHeight: '315px', aspectRatio: '16/9', backgroundColor: '#000', borderColor: '#DEE2E6' }}
             >
-              <source src="/demo.mp4?v=2" type="video/mp4" />
+              <source src="/demo.mp4?v=3" type="video/mp4" />
               <source src="/api/demo-video" type="video/mp4" />
             </video>
           </div>
