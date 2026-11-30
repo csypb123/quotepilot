@@ -2,13 +2,43 @@
 
 import { useState, useCallback, useEffect } from 'react';
 import { PIInvoice } from '@/components/pi-invoice';
-import { PRODUCTS } from '@/lib/quote_calc';
+import { PRODUCTS, computePacking } from '@/lib/quote_calc';
+import type { ToolEvent } from '@/lib/tool_types';
 
 // ============================================================
 // Types
 // ============================================================
 type Phase = 'idle' | 'parsing' | 'clarify' | 'quoting' | 'success' | 'error';
 type Currency = 'USD' | 'EUR';
+
+// 服务端锁定/实时汇率结果（工具调用返回，回信/明细/PI 引用同一对象）
+interface FxResult {
+  status: 'live' | 'locked' | 'pending';
+  pair: string;
+  rate: number | null;
+  source: string;
+  supplierUpdatedAt: string;
+  fetchedAt: string;
+  snapshotAt?: string;
+  drill?: boolean;
+  failureReason?: string;
+}
+
+// 服务端运价查询结果（工具调用返回）
+interface FreightResult {
+  found: boolean;
+  reason?: 'NO_COVERAGE' | 'NO_DEST_PORT';
+  port: string;
+  mode: string;
+  weightKg?: number;
+  weightBracket: string;
+  currency?: string;
+  ratePerShipment?: string;
+  source: string;
+  tableVersion?: string;
+  updatedOn: string;
+  validity: string;
+}
 
 interface ParsedData {
   skuCode?: string | null;
@@ -26,6 +56,7 @@ interface ParsedData {
   discount_request?: boolean;
   credit_request?: boolean;
   sample_request?: boolean;
+  evidence?: { sku?: string; quantity?: string; incoterm?: string; destination?: string };
 }
 
 interface Candidate {
@@ -131,6 +162,9 @@ const LOCKED_FX: FxSnapshot = {
 // Freight update date (max of FREIGHT.updatedOn, manually maintained)
 const FREIGHT_UPDATED = '2026-11-10';
 
+// 服务端锁定汇率快照来源（与 fx_service 保持一致，用于待确认汇率提示）
+const FX_SNAPSHOT_SOURCE = '锁定快照（演示数据）';
+
 // 固定演示快照：三个预置样例统一用 2026-11-15 + USD（评审可复现）
 const DEMO_SNAPSHOT = { date: '2026-11-15', currency: 'USD' } as const;
 
@@ -146,11 +180,22 @@ const ERROR_SUGGESTIONS: Record<string, string> = {
   MOQ_NOT_MET: '数量低于 MOQ：是否加价接单需业务员确认。Quantity below MOQ: sales decision required.',
   PRODUCT_NOT_FOUND: '型号不在价格表中：请核对型号或转人工。Model not in price list: verify or escalate.',
   FX_RATE_NOT_FOUND: '缺少对应汇率：请更换报价币种或转人工。FX rate missing: switch quote currency or escalate.',
+  FX_PENDING: '待确认汇率：实时汇率不可用且锁定快照已超有效期，金额暂不生成。FX pending: live rate unavailable and locked snapshot expired — amounts are on hold.',
   CURRENCY_MISMATCH: '运价与产品币种不一致：请转人工确认。Currency mismatch: escalate.',
   INVALID_QUANTITY: '数量必须为正整数。Quantity must be a positive integer.',
   TIER_NOT_FOUND: '数量未命中价格阶梯：请核对数量。No price tier matched: verify quantity.',
   BAD_INPUT: '参数格式有误：请检查输入后重试。Bad input: check and retry.',
   NETWORK_ERROR: '网络请求失败：请重试。Network error: please retry.',
+};
+
+// 歧义字段 → 待确认标签
+const FIELD_LABELS: Record<string, string> = {
+  sku: '型号',
+  sku_multi: '型号组合',
+  qty: '数量',
+  qty_multi: '数量方案',
+  destination: '目的港',
+  incoterm: '贸易条款',
 };
 
 // All 5 SKUs for clarification and info drawer
@@ -216,6 +261,15 @@ export default function Page() {
   const [fxSnapshot, setFxSnapshot] = useState<FxSnapshot>(LOCKED_FX);
   const [fxLoading, setFxLoading] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // 工具调用与主动澄清：会话级状态（跨轮保留）
+  const [fxDrill, setFxDrill] = useState(false); // 模拟汇率超时演练（仅本会话）
+  const [toolLog, setToolLog] = useState<ToolEvent[]>([]); // 工具调用记录（跨轮累积）
+  const [dealConfirmed, setDealConfirmed] = useState<Record<string, string | number | undefined>>({});
+  const [dealPending, setDealPending] = useState<Array<{ field: string; label: string }>>([]);
+  const [fxResult, setFxResult] = useState<FxResult | null>(null);
+  const [freightResult, setFreightResult] = useState<FreightResult | null>(null);
+  const [clarifyInput, setClarifyInput] = useState('');
+  const [clarifyBusy, setClarifyBusy] = useState(false);
 
   // A4: Default quote date = today (Asia/Shanghai)
   useEffect(() => {
@@ -283,9 +337,7 @@ export default function Page() {
           incoterm: parsed.incoterm,
           creditRequest: parsed.credit_request || false,
           isSample: isSample || false,
-          fx: fxSnapshot.isLive
-            ? { rate: fxSnapshot.rate, rates: fxSnapshot.rates, source: fxSnapshot.source, fetchedAt: fxSnapshot.fetchedAt }
-            : null,
+          fxDrill, // 评审演练：模拟实时汇率超时，走同一条降级路径
         }),
       });
       const data = await res.json();
@@ -293,10 +345,16 @@ export default function Page() {
       if (data.success) {
         setQuoteResult(data.data);
         setReplyDraft(data.replyDraft);
+        setFxResult(data.fxResult || null);
+        setFreightResult(data.freightResult || null);
+        setToolLog((prev) => [...prev, ...(data.toolLog || [])]);
         setPhase('success');
         setErrorInfo(null);
       } else {
         setErrorInfo(data.error);
+        setToolLog((prev) => [...prev, ...(data.toolLog || [])]);
+        setFxResult(data.fxResult || null);
+        setFreightResult(data.freightResult || null);
         setPhase('error');
         setQuoteResult(null);
         setReplyDraft(null);
@@ -305,7 +363,7 @@ export default function Page() {
       setErrorInfo({ code: 'NETWORK_ERROR', message: '网络请求失败' });
       setPhase('error');
     }
-  }, [currency, quoteDate, fxSnapshot]);
+  }, [currency, quoteDate, fxDrill]);
 
   const handleParse = useCallback(async (text: string, sampleId?: string) => {
     setPhase('parsing');
@@ -317,7 +375,13 @@ export default function Page() {
     setQuestions([]);
     setClarifyAnswers({});
     setClarifyOther({});
+    setClarifyInput('');
     setEscalated(false);
+    setFxResult(null);
+    setFreightResult(null);
+    setToolLog([]);
+    setDealConfirmed({});
+    setDealPending([]);
 
     try {
       const res = await fetch('/api/parse', {
@@ -334,10 +398,17 @@ export default function Page() {
       }
 
       setParsedData(data.parsed);
+      // 解析阶段工具调用记录（产品目录 / 港口目录检索）
+      setToolLog((prev) => [...prev, ...(data.events || [])]);
 
       if (data.isAmbiguous) {
         setCandidates(data.candidates || []);
         setQuestions(data.questions || []);
+        const pending = (data.parsed.ambiguousFields || [])
+          .map((f: string) => FIELD_LABELS[f])
+          .filter(Boolean)
+          .map((label: string) => ({ field: label, label }));
+        setDealPending(pending);
         setPhase('clarify');
       } else {
         // 预置样例使用固定演示快照（2026-11-15 + USD），自由输入使用用户选择的报价日
@@ -372,48 +443,66 @@ export default function Page() {
   const allClarifyAnswered = questions.length > 0 && questions.every((q) => {
     return !!(clarifyOther[q.id] || clarifyAnswers[q.id]);
   });
+  // 允许只提交一行自然语言澄清回复（例如「A 款，准确 300 件，汉堡港」）
+  const canSubmitClarify = (allClarifyAnswered || clarifyInput.trim().length > 0) && !clarifyBusy;
 
-  // ---- Clarify submit ----
-  const handleClarifySubmit = useCallback(() => {
-    if (!parsedData) return;
+  // ---- Clarify submit：服务端合并本轮确认，保留此前已确认项，信息齐备自动恢复报价 ----
+  const handleClarifySubmit = useCallback(async () => {
+    if (!parsedData || clarifyBusy) return;
+    setClarifyBusy(true);
+    try {
+      const res = await fetch('/api/clarify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          originalText: inputText,
+          sampleId: activeSampleId || undefined,
+          confirmed: dealConfirmed,
+          answers: clarifyAnswers,
+          others: clarifyOther,
+          message: clarifyInput.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
 
-    const resolved = { ...parsedData };
-    resolved.ambiguousFields = [];
-    resolved.confidence = 'high';
-
-    for (const q of questions) {
-      const answer = clarifyOther[q.id] || clarifyAnswers[q.id];
-      if (!answer) continue;
-
-      if (q.id === 'sku' || q.id === 'sku_multi') {
-        resolved.skuCode = answer;
-        resolved.skuQuery = undefined;
-      } else if (q.id === 'qty_choice') {
-        // 多数量方案：用户明确选择本次计算的数量
-        resolved.quantity = parseInt(answer, 10);
-        resolved.qtyNote = undefined;
-      } else if (q.id === 'qty') {
-        resolved.quantity = parseInt(answer, 10);
-        resolved.qtyNote = undefined;
-      } else if (q.id === 'destination') {
-        resolved.destPort = answer;
+      if (!data.success) {
+        setErrorInfo(data.error || { code: 'CLARIFY_ERROR', message: '澄清合并失败' });
+        setPhase('error');
+        return;
       }
-    }
 
-    // 型号↔数量配对：所选型号使用其自身检测到的数量，不把 A 的数量配给 B
-    if (resolved.skuCode && resolved.skuQtyPairs) {
-      const pair = resolved.skuQtyPairs.find((p) => p.skuCode === resolved.skuCode);
-      if (pair && pair.qtys.length > 0) {
-        resolved.quantity = pair.qtys[0];
-        resolved.qtyNote = undefined;
+      // 用户确认事件计入工具调用记录
+      setToolLog((prev) => [...prev, ...(data.events || [])]);
+      setDealConfirmed(data.confirmed || {});
+      setDealPending(data.pending || []);
+      setClarifyAnswers({});
+      setClarifyOther({});
+      setClarifyInput('');
+
+      if (data.resolved) {
+        // 信息齐备：合并已确认项并自动恢复对应工具查询（无需再次粘贴询盘）
+        const resolved = { ...parsedData, ambiguousFields: [], confidence: 'high' };
+        const c = data.confirmed || {};
+        if (c.skuCode) { resolved.skuCode = c.skuCode; resolved.skuQuery = undefined; }
+        if (c.quantity) { resolved.quantity = c.quantity; resolved.qtyNote = undefined; }
+        if (c.destPort) resolved.destPort = c.destPort;
+        if (c.incoterm) resolved.incoterm = c.incoterm;
+        setParsedData(resolved);
+        // 示例 1 经人工澄清后仍使用固定演示快照
+        const fixed = activeSampleId ? { date: DEMO_SNAPSHOT.date, currency: DEMO_SNAPSHOT.currency } : undefined;
+        await runQuote(resolved, fixed, !!activeSampleId);
+      } else {
+        // 只问尚未确认的问题
+        setQuestions(data.questions || []);
+        setPhase('clarify');
       }
+    } catch {
+      setErrorInfo({ code: 'NETWORK_ERROR', message: '网络请求失败' });
+      setPhase('error');
+    } finally {
+      setClarifyBusy(false);
     }
-
-    setParsedData(resolved);
-    // 示例 1 经人工澄清后仍使用固定演示快照
-    const fixed = activeSampleId ? { date: DEMO_SNAPSHOT.date, currency: DEMO_SNAPSHOT.currency } : undefined;
-    runQuote(resolved, fixed, !!activeSampleId);
-  }, [parsedData, questions, clarifyAnswers, clarifyOther, runQuote, activeSampleId]);
+  }, [parsedData, clarifyBusy, inputText, activeSampleId, dealConfirmed, clarifyAnswers, clarifyOther, clarifyInput, runQuote]);
 
   // ---- Copy reply ----
   const handleCopyReply = useCallback(() => {
@@ -460,9 +549,15 @@ export default function Page() {
     setQuestions([]);
     setClarifyAnswers({});
     setClarifyOther({});
+    setClarifyInput('');
     setErrorInfo(null);
     setEscalated(false);
     setActiveSampleId(null);
+    setToolLog([]);
+    setDealConfirmed({});
+    setDealPending([]);
+    setFxResult(null);
+    setFreightResult(null);
   }, []);
 
   // ============================================================
@@ -615,6 +710,27 @@ export default function Page() {
             {phase === 'parsing' ? '解析中...' : phase === 'quoting' ? '计算报价中...' : '解析并报价'}
           </button>
 
+          {/* 评审演练入口：模拟汇率超时（仅作用于本会话） */}
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <button
+              onClick={() => setFxDrill((v) => !v)}
+              className="px-3 py-1.5 text-xs font-medium border rounded transition-colors"
+              style={{
+                borderColor: fxDrill ? '#5B3EA6' : '#DEE2E6',
+                color: fxDrill ? '#5B3EA6' : '#6C757D',
+                backgroundColor: fxDrill ? '#EFE9FB' : 'transparent',
+              }}
+              aria-pressed={fxDrill}
+            >
+              {fxDrill ? '● 模拟汇率超时（演练已开启）' : '模拟汇率超时（评审演练）'}
+            </button>
+            {fxDrill && (
+              <span className="text-[11px]" style={{ color: '#5B3EA6' }}>
+                下次报价将模拟实时汇率超时，走同一条降级路径
+              </span>
+            )}
+          </div>
+
           <p className="text-xs mt-2 text-center" style={{ color: '#ADB5BD' }}>
             预置样例不调用模型，结果固定可复现；自由输入才会调用模型解析。
           </p>
@@ -705,6 +821,15 @@ export default function Page() {
                   <FieldRow label="语言" value={parsedData.language === 'en' ? 'English' : parsedData.language} />
                   <FieldRow label="置信度" value={parsedData.confidence === 'high' ? '高' : parsedData.confidence === 'medium' ? '中' : '低'} warn={parsedData.confidence === 'low'} />
                 </div>
+                {parsedData.evidence && Object.values(parsedData.evidence).some(Boolean) && (
+                  <p className="mt-2 text-xs break-words" style={{ color: '#6C757D' }}>
+                    原文依据：
+                    {parsedData.evidence.sku && <span className="font-mono"> 型号「{parsedData.evidence.sku}」 ·</span>}
+                    {parsedData.evidence.quantity && <span> 数量「{parsedData.evidence.quantity}」 ·</span>}
+                    {parsedData.evidence.incoterm && <span> 条款「{parsedData.evidence.incoterm}」 ·</span>}
+                    {parsedData.evidence.destination && <span> 目的地「{parsedData.evidence.destination}」</span>}
+                  </p>
+                )}
               </div>
 
               {/* Clarification card */}
@@ -727,9 +852,23 @@ export default function Page() {
                   </div>
                 ) : (
                   <>
-                    <p className="text-xs mb-4" style={{ color: '#856404' }}>
-                      以下字段存在歧义或缺失，请逐项确认后提交。候选型号来自产品库检索。
+                    <p className="text-xs mb-2" style={{ color: '#856404' }}>
+                      以下字段存在歧义或缺失，请逐项确认后提交。候选型号来自产品库检索；已确认项会跨轮保留，只追问仍影响本次报价的字段。
                     </p>
+                    <div className="flex flex-wrap gap-1.5 mb-4">
+                      {Object.entries(dealConfirmed)
+                        .filter(([, v]) => v !== undefined && v !== '' && v !== null)
+                        .map(([k, v]) => (
+                          <span key={k} className="px-1.5 py-0.5 rounded text-[11px]" style={{ backgroundColor: '#E6F4EA', color: '#1B7A3D' }}>
+                            已确认 · {FIELD_LABELS[k] || k}：{String(v)}
+                          </span>
+                        ))}
+                      {dealPending.map((p) => (
+                        <span key={p.field} className="px-1.5 py-0.5 rounded text-[11px]" style={{ backgroundColor: '#FFF3CD', color: '#856404' }}>
+                          待确认 · {p.label}
+                        </span>
+                      ))}
+                    </div>
 
                     {questions.map((q) => (
                       <div key={q.id} className="mb-4">
@@ -846,12 +985,48 @@ export default function Page() {
 
                     <button
                       onClick={handleClarifySubmit}
-                      disabled={!allClarifyAnswered}
+                      disabled={!canSubmitClarify}
                       className="px-4 py-2 text-sm font-medium text-white rounded disabled:opacity-40 disabled:cursor-not-allowed"
                       style={{ backgroundColor: '#856404' }}
                     >
-                      提交澄清
+                      {clarifyBusy ? '合并确认中...' : dealPending.length ? '合并本轮确认 · 待确认项清零后自动计算' : '提交澄清'}
                     </button>
+
+                    {/* 一行自然语言澄清回复：与澄清卡选项等效，可只回部分字段 */}
+                    <div className="mt-3 pt-3 border-t" style={{ borderColor: '#F0E3B8' }}>
+                      <label htmlFor="clarify-reply" className="text-xs font-medium mb-1.5 block" style={{ color: '#856404' }}>
+                        或直接用一句话回复（可只回部分字段，本轮未确认项下一轮继续追问）：
+                      </label>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          id="clarify-reply"
+                          type="text"
+                          placeholder="例如：A 款，准确 300 件，汉堡港"
+                          value={clarifyInput}
+                          onChange={(e) => setClarifyInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && canSubmitClarify) handleClarifySubmit();
+                          }}
+                          className="flex-1 min-w-0 border rounded px-3 py-2 text-sm focus:outline-none focus:ring-1"
+                          style={{ borderColor: '#E0C97A' }}
+                        />
+                        <button
+                          onClick={handleClarifySubmit}
+                          disabled={!canSubmitClarify}
+                          className="px-3 py-2 text-xs font-medium border rounded disabled:opacity-40 whitespace-nowrap"
+                          style={{ borderColor: '#856404', color: '#856404' }}
+                        >
+                          回复澄清
+                        </button>
+                      </div>
+                      {dealPending.length > 0 && (
+                        <p className="text-[11px] mt-1.5" style={{ color: '#856404' }}>
+                          当前待确认：{dealPending.map((p) => p.label).join('、')}
+                        </p>
+                      )}
+                    </div>
+
+                    <ToolLogPanel events={toolLog} />
                   </>
                 )}
               </div>
@@ -938,15 +1113,23 @@ export default function Page() {
                   <p>价格表版本: <span style={{ color: '#1a1a1a' }}>{quoteResult.priceVersion}</span></p>
                   <p>交期: <span style={{ color: '#1a1a1a' }}>{quoteResult.leadTimeDays} 工作日</span></p>
                 </div>
-                <div className="mt-2 text-xs" style={{ color: '#6C757D' }}>
-                  {!quoteResult.fxPair ? (
+                {freightResult && freightResult.found && (
+                  <div className="mt-2 text-xs break-words" style={{ color: '#6C757D' }}>
+                    运价 {freightResult.port} · {freightResult.mode} · 计费毛重 {freightResult.weightKg} kg（区间 {freightResult.weightBracket}） · {freightResult.currency} {freightResult.ratePerShipment} · 来源 {freightResult.source} · {freightResult.validity}
+                  </div>
+                )}
+                <div className="mt-2 text-xs break-words" style={{ color: '#6C757D' }}>
+                  {!fxResult ? (
                     <>本单未换汇（报价币种与商品币种一致：{quoteResult.quoteCurrency}）。No FX conversion — quote currency equals goods currency.</>
-                  ) : quoteResult.quoteCurrency === 'EUR' ? (
-                    <>汇率 USD/EUR {(fxSnapshot.rates?.EUR ?? 0.92).toFixed(6)}（来源 {fxSnapshot.source}，快照 {fxSnapshot.fetchedAt}，随报价有效期至 {quoteResult.validityUntil}）</>
+                  ) : fxResult.status === 'live' ? (
+                    <>汇率 {fxResult.pair} {Number(fxResult.rate ?? 0).toFixed(6)} · 实时（本单已锁定） · 来源 {fxResult.source} · 供应商更新 {fxResult.supplierUpdatedAt} · 取数 {fxResult.fetchedAt} · 随报价有效期至 {quoteResult.validityUntil}</>
+                  ) : fxResult.status === 'locked' ? (
+                    <>汇率 {fxResult.pair} {Number(fxResult.rate ?? 0).toFixed(6)} · {fxResult.drill ? '模拟超时回退（演练）' : '实时失败回退'} · 快照来源 {fxResult.source} · 快照时间 {fxResult.snapshotAt} · 取数 {fxResult.fetchedAt}{fxResult.failureReason ? ` · 实时失败原因：${fxResult.failureReason}` : ''} · 随报价有效期至 {quoteResult.validityUntil}</>
                   ) : (
-                    <>汇率 USD/CNY {fxSnapshot.rate.toFixed(4)}（来源 {fxSnapshot.source}，快照 {fxSnapshot.fetchedAt}，随报价有效期至 {quoteResult.validityUntil}）</>
+                    <>汇率状态：待确认（实时不可用且无有效快照）。{fxResult.failureReason}</>
                   )}
                 </div>
+                <ToolLogPanel events={toolLog} />
               </div>
 
               {/* Reply draft */}
@@ -982,8 +1165,13 @@ export default function Page() {
                   quoteData={quoteResult}
                   parsedInfo={{ company: parsedData.company || undefined, incoterm: parsedData.incoterm }}
                   fxInfo={
-                    quoteResult.fxPair && fxSnapshot.isLive
-                      ? { rate: fxSnapshot.rate, rates: fxSnapshot.rates, source: fxSnapshot.source, fetchedAt: fxSnapshot.fetchedAt }
+                    fxResult && fxResult.rate !== null
+                      ? {
+                          rate: fxResult.pair === 'USD/CNY' ? fxResult.rate : 7.18,
+                          rates: { EUR: fxResult.pair === 'USD/EUR' ? fxResult.rate : 0.92 },
+                          source: `${fxResult.source}${fxResult.status === 'locked' ? (fxResult.drill ? ' · drill fallback' : ' · fallback') : ''}`,
+                          fetchedAt: `${fxResult.status === 'live' ? fxResult.supplierUpdatedAt : fxResult.snapshotAt} · fetched ${fxResult.fetchedAt}`,
+                        }
                       : undefined
                   }
                   quoteDate={quoteResult.quoteDate}
@@ -1049,6 +1237,23 @@ export default function Page() {
                       </p>
                     </div>
                   )}
+
+                  {/* 待确认汇率：实时失败 + 无有效锁定快照，金额暂停生成 */}
+                  {errorInfo.code === 'FX_PENDING' && (
+                    <div className="mt-3 border rounded p-3" style={{ borderColor: '#FFC107', backgroundColor: '#FFFDF0' }}>
+                      <p className="text-sm font-medium mb-1.5" style={{ color: '#856404' }}>
+                        待确认汇率 FX pending — 实时汇率不可用，且锁定快照超出允许有效期，金额与单据暂不生成。
+                      </p>
+                      <p className="text-xs" style={{ color: '#856404' }}>
+                        实时失败原因：{fxResult?.failureReason || '超时 / 限流 / 无效返回'} ｜ 锁定快照：USD/CNY 7.18 · USD/EUR 0.92 · 快照时间 2026-11-14 18:00 CST（来源 {FX_SNAPSHOT_SOURCE}，仅允许 7 天内使用）
+                      </p>
+                      <p className="text-xs mt-1" style={{ color: '#856404' }}>
+                        建议：改用 USD 报价（无需换汇），或将报价日期改到快照有效期内的日期后重试。
+                      </p>
+                    </div>
+                  )}
+
+                  <ToolLogPanel events={toolLog} />
                 </div>
 
                 <div className="mt-4 flex gap-3">
@@ -1213,6 +1418,51 @@ function FieldRow({ label, value, warn }: { label: string; value: string; warn?:
         {value}
       </span>
     </div>
+  );
+}
+
+// 工具调用记录折叠面板：执行阶段 / 调用目的 / 业务参数 / 来源 / 时间 / 状态
+const TOOL_STATUS_STYLE: Record<string, { bg: string; fg: string; label: string }> = {
+  ok: { bg: '#E6F4EA', fg: '#1B7A3D', label: '成功' },
+  skipped: { bg: '#EDF0F3', fg: '#4A5560', label: '按规则跳过' },
+  fallback: { bg: '#FFF6DF', fg: '#8A6D1A', label: '回退' },
+  drill: { bg: '#EFE9FB', fg: '#5B3EA6', label: '演练' },
+  error: { bg: '#FDECEC', fg: '#B02A37', label: '失败' },
+};
+
+function ToolLogPanel({ events, defaultOpen }: { events: ToolEvent[]; defaultOpen?: boolean }) {
+  if (!events.length) return null;
+  return (
+    <details className="mt-3" open={defaultOpen}>
+      <summary className="cursor-pointer select-none text-xs font-medium" style={{ color: '#1E3A5F' }}>
+        工具调用记录（{events.length}）· Tool call log
+      </summary>
+      <div className="mt-2 space-y-1.5">
+        {events.map((e, i) => {
+          const st = TOOL_STATUS_STYLE[e.status] || TOOL_STATUS_STYLE.ok;
+          return (
+            <div
+              key={`${e.at}-${i}`}
+              className="rounded border px-2 py-1.5 text-xs leading-relaxed"
+              style={{ borderColor: '#DEE2E6', backgroundColor: '#F8F9FA' }}
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="rounded px-1.5 py-0.5 text-[11px] flex-shrink-0" style={{ background: st.bg, color: st.fg }}>
+                  {st.label}
+                </span>
+                <span className="rounded px-1.5 py-0.5 text-[11px] flex-shrink-0" style={{ background: '#EDF0F3', color: '#4A5560' }}>
+                  {e.phase}
+                </span>
+                <span className="font-medium" style={{ color: '#1E3A5F' }}>{e.purpose}</span>
+              </div>
+              <div className="mt-0.5 break-words" style={{ color: '#6C757D' }}>
+                参数：{e.params} ｜ 来源：{e.source} ｜ {e.at}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </details>
   );
 }
 

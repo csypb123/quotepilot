@@ -171,6 +171,45 @@ export class QuoteError extends Error {
 
 const fmt = (cents) => (cents / 100).toFixed(2);
 
+/** 运价表版本（取最新更新日期，随 FREIGHT 数据滚动） */
+export const FREIGHT_TABLE_VERSION = "FR-2026-11-10";
+
+/**
+ * 运价查询（工具层与算价内核共用同一份数据和匹配规则）。
+ * 返回 found=false 时附 reason：NO_DEST_PORT / NO_COVERAGE。
+ */
+export function lookupFreight(destPort, grossWeightKg, wantedMode = "LCL", wantedContainer = "") {
+  const dest = String(destPort || "").trim().toUpperCase();
+  if (!dest) return { found: false, entry: null, reason: "NO_DEST_PORT" };
+  const candidates = FREIGHT.filter(
+    (r) =>
+      r.port === dest &&
+      r.mode === String(wantedMode).toUpperCase() &&
+      (!wantedContainer || r.containerType === String(wantedContainer).toUpperCase()) &&
+      grossWeightKg >= r.fromKg &&
+      grossWeightKg <= r.toKg
+  );
+  if (!candidates.length) return { found: false, entry: null, reason: "NO_COVERAGE" };
+  const entry = candidates.sort((a, b) => a.toKg - a.fromKg - (b.toKg - b.fromKg))[0];
+  return { found: true, entry };
+}
+
+/** 包装计算（箱数 / 毛重），报价编排与前端待人工核价摘要共用同一套规则 */
+export function computePacking(skuCode, quantity) {
+  const product = PRODUCTS[String(skuCode || "").trim().toUpperCase()];
+  if (!product) return null;
+  const cartons = Math.ceil(Number(quantity) / product.cartonQty);
+  const grossWeightKg = Math.round(cartons * product.grossWeightKg * 1000) / 1000;
+  return {
+    skuCode: product.skuCode,
+    model: product.model,
+    nameEn: product.nameEn,
+    unit: product.unit,
+    cartons,
+    grossWeightKg,
+  };
+}
+
 const addDays = (isoDate, days) => {
   const d = new Date(`${isoDate}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
@@ -263,24 +302,17 @@ export function calcQuote({
   if (!dest && incoterm !== 'FOB') throw new QuoteError("FREIGHT_NOT_AVAILABLE", "目的港为空，不能猜一个运价");
   const wantedMode = String(freightMode || "LCL").toUpperCase();
   const wantedContainer = String(containerType || "").toUpperCase();
-  let freight = { priceCents: 0, currency: product.currency, fromKg: 0, toKg: 0 };
+  let freight = { priceCents: 0, currency: product.currency, fromKg: 0, toKg: 0, port: dest, mode: wantedMode, updatedOn: "" };
   if (dest) {
-    const candidates = FREIGHT.filter(
-      (r) =>
-        r.port === dest &&
-        r.mode === wantedMode &&
-        (!wantedContainer || r.containerType === wantedContainer) &&
-        grossWeightKg >= r.fromKg &&
-        grossWeightKg <= r.toKg
-    );
-    if (!candidates.length && incoterm !== 'FOB') {
+    const lk = lookupFreight(dest, grossWeightKg, wantedMode, wantedContainer);
+    if (!lk.found && incoterm !== 'FOB') {
       throw new QuoteError(
         "FREIGHT_NOT_AVAILABLE",
         `未找到运价：目的港=${dest}，方式=${wantedMode}，柜型=${wantedContainer || "-"}，毛重=${grossWeightKg}kg。请人工填写运价`
       );
     }
-    if (candidates.length) {
-      freight = candidates.sort((a, b) => a.toKg - a.fromKg - (b.toKg - b.fromKg))[0];
+    if (lk.found) {
+      freight = { ...lk.entry, port: dest, mode: wantedMode };
       if (freight.currency !== product.currency) {
         throw new QuoteError("CURRENCY_MISMATCH", `运价币种 ${freight.currency} 与产品币种 ${product.currency} 不一致`);
       }
