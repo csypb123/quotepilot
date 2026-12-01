@@ -1,363 +1,128 @@
-# projects
+# QuotePilot · 询盘速算
 
-这是一个基于 [Next.js 16](https://nextjs.org) + [shadcn/ui](https://ui.shadcn.com) 的全栈应用项目，由扣子编程 CLI 创建。
+> 把跨境询盘变成可核对、可解释、可交接的报价、英文回信与 PI 草稿。
 
-## 快速开始
+QuotePilot 是面向跨境小微企业和外贸业务员的询盘报价工作台。它从自然语言询盘中识别关键字段，通过多轮澄清补齐条件，按贸易条款与币种调用运价、汇率等工具，并保留数据来源、计算依据和人工交接节点。
 
-### 启动开发服务器
+**华灿奖第十五定向赛道参赛作品｜AI 智能体跨境服务创新**
+
+[在线体验](https://hsgp2ryfvc.coze.site/) · [90 秒交互演示](docs/assets/quotepilot-demo.mp4) · [产品海报](docs/assets/quotepilot-poster.png) · [协创者号项目页](https://www.synnovator.com/BlueSky/quotepilot)
+
+<div align="center">
+  <img src="docs/assets/quotepilot-poster.png" alt="QuotePilot 产品海报" width="720">
+</div>
+
+## 作品能力
+
+- **主动追问**：识别英文拼写数量等询盘信息，保留已确认字段；候选港等关键条件确认后再查价。
+- **按条件查价**：按贸易条款和币种查询运价、汇率，并展示工具调用、命中规则与数据来源。
+- **可复核输出**：基于同一笔报价生成明细、英文回信与 PI 草稿，避免多套结果互不一致。
+- **异常可交接**：运价缺失时提供核价摘要；汇率不可用或快照失效时暂停报价，不编造成功结果。
+
+## 公开版实际工作流
+
+以下按 2026-11-30 公开站实测行为整理，展示字段、规则和工具之间的关系，不虚构内部多 Agent 角色。
+
+```text
+买家询盘
+   ↓
+字段解析与跨轮状态保留
+   ├─ 字段缺失或有歧义 → 候选确认与追问 ───────┐
+   ↓ 字段完整                                │
+规则路由 ←───────────────────────────────────┘
+   ├─ CIF → 查询国际运价
+   │          ├─ 命中 → 记录计费重量、费用与运价来源
+   │          └─ 缺失 → 生成核价摘要 → 人工填价后重试
+   ├─ FOB → 按规则跳过国际运价查询
+   └─ 报价币种
+              ├─ 与商品币种一致 → 按规则跳过汇率调用
+              └─ 需要换汇 → 实时汇率或有效锁定快照
+                             └─ 均不可用 → 暂停金额与单据
+   ↓ 条件有效
+统一报价结果
+   ├─ 报价明细与工具调用记录
+   ├─ 英文回信
+   └─ PI 草稿
+```
+
+## 六组复现测试
+
+打开[公开体验站](https://hsgp2ryfvc.coze.site/)，可按下表逐组复核。以下是由实际页面结果整理的人工复现记录，不宣称自动化测试覆盖率。测试日期为 2026-11-30。
+
+| 组别 | 操作 | 预期与实测结果 |
+| --- | --- | --- |
+| 1．英文数量识别 | 在自由询盘中以英文拼写数量提交 `501 件 HS-2000A · CIF Hamburg · USD`。 | 数量识别为 501 pcs；货值 USD 1,102.20，CIF 总额 USD 1,737.94；回信和 PI 使用同一数量与金额。 |
+| 2．多轮澄清 | 先提交已包含 `300 件、CIF` 但缺少型号和目的港的询盘，再补充 `HS-2000A、汉堡港`。 | 首轮只追问型号和目的港，保留数量与 CIF；补齐后 CIF 总额 USD 1,304.30，75 kg 对应运价 USD 300.00，来源为 FR-2026-11-10。 |
+| 3．USD 完整报价 | 运行固定评审样例 `600 件 HS-2000A · CIF Hamburg · USD`。 | 150 kg 对应运价 USD 380.00，CIF 总额 USD 1,956.46；工具记录展示重量区间和运价来源。 |
+| 4．FOB 规则路由 | 运行 `600 件 HS-2000A · FOB Shanghai · USD`。 | FOB 总额 USD 1,570.00；国际运价查询显示“按规则跳过”，商品币种与报价币种一致时跳过汇率调用。 |
+| 5．EUR 报价与单据 | 在自由询盘中提交 `600 件 HS-2000A · CIF Hamburg · EUR`，核对报价、英文回信和 PI。 | 实测采用 USD/EUR 0.914315，CIF 总额 EUR 1,788.82；回信、PI 和金额大写使用同一笔报价。实时汇率重跑时数值可变化，应检查同单一致性与来源时间。 |
+| 6．两类异常交接 | 分别运行“实时汇率超时且锁定快照过期”演练，以及 `800 件、SANTOS、200 kg` 无运价样例。 | 汇率异常时金额与单据暂停生成；SANTOS 无覆盖时不编造运价，展示“复制核价信息”并转人工填价后重试。 |
+
+## 评审体验
+
+1. 打开[在线体验](https://hsgp2ryfvc.coze.site/)，选择固定评审样例，或在自由询盘中输入需求。
+2. 按页面追问补充型号、数量、目的港、贸易条款和报价币种，观察已确认信息如何跨轮保留。
+3. 核对报价明细、工具调用记录、运价与汇率来源，并查看英文回信和 PI 草稿。
+4. 按“六组复现测试”检查正常路径、规则跳过和异常交接。
+5. 观看[90 秒交互演示](docs/assets/quotepilot-demo.mp4)，快速查看完整操作流程。
+
+## 技术实现
+
+**Next.js 16 · React 19 · TypeScript 5 · Tailwind CSS 4 · shadcn/ui · pnpm**
+
+| 模块 | 职责 |
+| --- | --- |
+| `src/app/api/parse/route.ts` | 询盘解析接口，输出结构化字段、原文证据与待澄清项。 |
+| `src/app/api/clarify/route.ts` | 合并历史已确认信息和本轮回答，保持跨轮状态。 |
+| `src/app/api/quote/route.ts` | 报价编排：产品检索、条款校验、运价与汇率工具路由。 |
+| `src/app/api/fx/route.ts` | 实时汇率查询，以及锁定快照和待确认汇率降级。 |
+| `src/lib/inquiry_parser.ts` | 规则解析、字段证据、多商品方案与澄清问题。 |
+| `src/lib/quote_calc.js` | 产品、运价、汇率快照与统一算价内核；金额只由 `calcQuote()` 计算。 |
+| `src/lib/freight_service.ts` | 运价查询、来源记录和无覆盖交接。 |
+| `src/lib/fx_service.ts` | 双源实时汇率、有效锁定快照与 `FX_PENDING` 阻断。 |
+| `src/components/pi-invoice.tsx` | 与报价明细共用结果的 PI 展示和打印。 |
+
+更完整的模块约束与验收样例见 [AGENTS.md](AGENTS.md)。
+
+## 本地运行
+
+环境要求：Node.js 20+、pnpm 9+，以及可执行仓库 `.sh` 脚本的 Bash 环境。
 
 ```bash
-coze-dev dev
-```
-
-启动后，在浏览器中打开 [http://localhost:5000](http://localhost:5000) 查看应用。
-
-开发服务器支持热更新，修改代码后页面会自动刷新。
-
-### 构建生产版本
-
-```bash
-coze-dev build
-```
-
-### 启动生产服务器
-
-```bash
-coze-dev start
-```
-
-## 项目结构
-
-```
-src/
-├── app/                      # Next.js App Router 目录
-│   ├── layout.tsx           # 根布局组件
-│   ├── page.tsx             # 首页
-│   ├── globals.css          # 全局样式（包含 shadcn 主题变量）
-│   └── [route]/             # 其他路由页面
-├── components/              # React 组件目录
-│   └── ui/                  # shadcn/ui 基础组件（优先使用）
-│       ├── button.tsx
-│       ├── card.tsx
-│       └── ...
-├── lib/                     # 工具函数库
-│   └── utils.ts            # cn() 等工具函数
-└── hooks/                   # 自定义 React Hooks（可选）
-
-server/
-├── index.ts                 # 自定义服务器入口
-├── tsconfig.json           # Server TypeScript 配置
-└── dist/                    # 编译输出目录（自动生成）
-```
-
-## 核心开发规范
-
-### 1. 组件开发
-
-**优先使用 shadcn/ui 基础组件**
-
-本项目已预装完整的 shadcn/ui 组件库，位于 `src/components/ui/` 目录。开发时应优先使用这些组件作为基础：
-
-```tsx
-// ✅ 推荐：使用 shadcn 基础组件
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-
-export default function MyComponent() {
-  return (
-    <Card>
-      <CardHeader>标题</CardHeader>
-      <CardContent>
-        <Input placeholder="输入内容" />
-        <Button>提交</Button>
-      </CardContent>
-    </Card>
-  );
-}
-```
-
-**可用的 shadcn 组件清单**
-
-- 表单：`button`, `input`, `textarea`, `select`, `checkbox`, `radio-group`, `switch`, `slider`
-- 布局：`card`, `separator`, `tabs`, `accordion`, `collapsible`, `scroll-area`
-- 反馈：`alert`, `alert-dialog`, `dialog`, `toast`, `sonner`, `progress`
-- 导航：`dropdown-menu`, `menubar`, `navigation-menu`, `context-menu`
-- 数据展示：`table`, `avatar`, `badge`, `hover-card`, `tooltip`, `popover`
-- 其他：`calendar`, `command`, `carousel`, `resizable`, `sidebar`
-
-详见 `src/components/ui/` 目录下的具体组件实现。
-
-### 2. 路由开发
-
-Next.js 使用文件系统路由，在 `src/app/` 目录下创建文件夹即可添加路由：
-
-```bash
-# 创建新路由 /about
-src/app/about/page.tsx
-
-# 创建动态路由 /posts/[id]
-src/app/posts/[id]/page.tsx
-
-# 创建路由组（不影响 URL）
-src/app/(marketing)/about/page.tsx
-
-# 创建 API 路由
-src/app/api/users/route.ts
-```
-
-**页面组件示例**
-
-```tsx
-// src/app/about/page.tsx
-import { Button } from '@/components/ui/button';
-
-export const metadata = {
-  title: '关于我们',
-  description: '关于页面描述',
-};
-
-export default function AboutPage() {
-  return (
-    <div>
-      <h1>关于我们</h1>
-      <Button>了解更多</Button>
-    </div>
-  );
-}
-```
-
-**动态路由示例**
-
-```tsx
-// src/app/posts/[id]/page.tsx
-export default async function PostPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
-
-  return <div>文章 ID: {id}</div>;
-}
-```
-
-**API 路由示例**
-
-```tsx
-// src/app/api/users/route.ts
-import { NextResponse } from 'next/server';
-
-export async function GET() {
-  return NextResponse.json({ users: [] });
-}
-
-export async function POST(request: Request) {
-  const body = await request.json();
-  return NextResponse.json({ success: true });
-}
-```
-
-### 3. 依赖管理
-
-**必须使用 pnpm 管理依赖**
-
-```bash
-# ✅ 安装依赖
 pnpm install
-
-# ✅ 添加新依赖
-pnpm add package-name
-
-# ✅ 添加开发依赖
-pnpm add -D package-name
-
-# ❌ 禁止使用 npm 或 yarn
-# npm install  # 错误！
-# yarn add     # 错误！
+pnpm run dev
 ```
 
-项目已配置 `preinstall` 脚本，使用其他包管理器会报错。
+开发服务默认使用 `http://localhost:5000`。
 
-### 4. 样式开发
+```bash
+# 类型检查与代码检查
+pnpm ts-check
+pnpm lint
 
-**使用 Tailwind CSS v4**
-
-本项目使用 Tailwind CSS v4 进行样式开发，并已配置 shadcn 主题变量。
-
-```tsx
-// 使用 Tailwind 类名
-<div className="flex items-center gap-4 p-4 rounded-lg bg-background">
-  <Button className="bg-primary text-primary-foreground">
-    主要按钮
-  </Button>
-</div>
-
-// 使用 cn() 工具函数合并类名
-import { cn } from '@/lib/utils';
-
-<div className={cn(
-  "base-class",
-  condition && "conditional-class",
-  className
-)}>
-  内容
-</div>
+# 生产构建与启动
+pnpm run build
+pnpm run start
 ```
 
-**主题变量**
+## 仓库结构
 
-主题变量定义在 `src/app/globals.css` 中，支持亮色/暗色模式：
-
-- `--background`, `--foreground`
-- `--primary`, `--primary-foreground`
-- `--secondary`, `--secondary-foreground`
-- `--muted`, `--muted-foreground`
-- `--accent`, `--accent-foreground`
-- `--destructive`, `--destructive-foreground`
-- `--border`, `--input`, `--ring`
-
-### 5. 表单开发
-
-推荐使用 `react-hook-form` + `zod` 进行表单开发：
-
-```tsx
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import * as z from 'zod';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-
-const formSchema = z.object({
-  username: z.string().min(2, '用户名至少 2 个字符'),
-  email: z.string().email('请输入有效的邮箱'),
-});
-
-export default function MyForm() {
-  const form = useForm({
-    resolver: zodResolver(formSchema),
-    defaultValues: { username: '', email: '' },
-  });
-
-  const onSubmit = (data: z.infer<typeof formSchema>) => {
-    console.log(data);
-  };
-
-  return (
-    <form onSubmit={form.handleSubmit(onSubmit)}>
-      <Input {...form.register('username')} />
-      <Input {...form.register('email')} />
-      <Button type="submit">提交</Button>
-    </form>
-  );
-}
+```text
+src/
+├── app/
+│   ├── api/                 # 解析、澄清、报价与汇率接口
+│   ├── page.tsx             # 单页询盘报价工作台
+│   └── globals.css          # 全局与 PI 打印样式
+├── components/
+│   ├── pi-invoice.tsx       # PI 形式发票
+│   └── ui/                  # shadcn/ui 组件
+└── lib/                     # 解析、算价、运价、汇率与工具事件
+docs/assets/                 # 最终海报与 90 秒演示视频
+scripts/                     # 开发、构建、启动与校验脚本
 ```
 
-### 6. 数据获取
+## 使用边界
 
-**服务端组件（推荐）**
+公开站用于交互演示，固定评审样例和演示数据不构成真实交易报价。实际业务中的商品价格、运价、汇率、税费与合规条件仍需由业务人员复核。实时汇率重跑可能产生不同数值，评审时应重点检查同单一致性、来源和取数时间。
 
-```tsx
-// src/app/posts/page.tsx
-async function getPosts() {
-  const res = await fetch('https://api.example.com/posts', {
-    cache: 'no-store', // 或 'force-cache'
-  });
-  return res.json();
-}
-
-export default async function PostsPage() {
-  const posts = await getPosts();
-
-  return (
-    <div>
-      {posts.map(post => (
-        <div key={post.id}>{post.title}</div>
-      ))}
-    </div>
-  );
-}
-```
-
-**客户端组件**
-
-```tsx
-'use client';
-
-import { useEffect, useState } from 'react';
-
-export default function ClientComponent() {
-  const [data, setData] = useState(null);
-
-  useEffect(() => {
-    fetch('/api/data')
-      .then(res => res.json())
-      .then(setData);
-  }, []);
-
-  return <div>{JSON.stringify(data)}</div>;
-}
-```
-
-## 常见开发场景
-
-### 添加新页面
-
-1. 在 `src/app/` 下创建文件夹和 `page.tsx`
-2. 使用 shadcn 组件构建 UI
-3. 根据需要添加 `layout.tsx` 和 `loading.tsx`
-
-### 创建业务组件
-
-1. 在 `src/components/` 下创建组件文件（非 UI 组件）
-2. 优先组合使用 `src/components/ui/` 中的基础组件
-3. 使用 TypeScript 定义 Props 类型
-
-### 添加全局状态
-
-推荐使用 React Context 或 Zustand：
-
-```tsx
-// src/lib/store.ts
-import { create } from 'zustand';
-
-interface Store {
-  count: number;
-  increment: () => void;
-}
-
-export const useStore = create<Store>((set) => ({
-  count: 0,
-  increment: () => set((state) => ({ count: state.count + 1 })),
-}));
-```
-
-### 集成数据库
-
-推荐使用 Prisma 或 Drizzle ORM，在 `src/lib/db.ts` 中配置。
-
-## 技术栈
-
-- **框架**: Next.js 16.1.1 (App Router)
-- **UI 组件**: shadcn/ui (基于 Radix UI)
-- **样式**: Tailwind CSS v4
-- **表单**: React Hook Form + Zod
-- **图标**: Lucide React
-- **字体**: Geist Sans & Geist Mono
-- **包管理器**: pnpm 9+
-- **TypeScript**: 5.x
-
-## 参考文档
-
-- [Next.js 官方文档](https://nextjs.org/docs)
-- [shadcn/ui 组件文档](https://ui.shadcn.com)
-- [Tailwind CSS 文档](https://tailwindcss.com/docs)
-- [React Hook Form](https://react-hook-form.com)
-
-## 重要提示
-
-1. **必须使用 pnpm** 作为包管理器
-2. **优先使用 shadcn/ui 组件** 而不是从零开发基础组件
-3. **遵循 Next.js App Router 规范**，正确区分服务端/客户端组件
-4. **使用 TypeScript** 进行类型安全开发
-5. **使用 `@/` 路径别名** 导入模块（已配置）
+最终展示材料版本：2026-11-30。
